@@ -11,6 +11,57 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.neural_network import MLPClassifier
 
 import pandas as pd
+import os
+import cv2
+import numpy as np
+
+def inspect_busi_dataset(
+    data_path="Dataset_BUSI/Dataset_BUSI_with_GT"
+):
+
+    classes = [
+        "benign",
+        "malignant",
+        "normal"
+    ]
+
+    for class_name in classes:
+
+        folder = os.path.join(
+            data_path,
+            class_name
+        )
+
+        files = os.listdir(folder)
+
+        images = [
+            f for f in files
+            if "mask" not in f.lower()
+        ]
+
+        masks = [
+            f for f in files
+            if "mask" in f.lower()
+        ]
+
+        print(f"\nClass: {class_name}")
+
+        print(
+            f"Images: {len(images)}"
+        )
+
+        print(
+            f"Masks: {len(masks)}"
+        )
+
+        if len(images):
+
+            print(
+                "Example:",
+                images[0]
+            )
+
+
 
 # Load Dataset
 
@@ -23,32 +74,78 @@ def load_digits_data():
 
     return X, y
 
-    
+def load_busi_data(data_path="Dataset_BUSI/Dataset_BUSI_with_GT", image_size=(64, 64)):
+
+    X = []
+    y = []
+
+    class_names = ["benign", "malignant", "normal"]
+
+    for label, class_name in enumerate(class_names):
+        folder_path = os.path.join(data_path, class_name)
+
+        for file_name in os.listdir(folder_path):
+
+            if "mask" in file_name:
+                continue
+
+            if file_name.lower().endswith((".png", ".jpg", ".jpeg")):
+                image_path = os.path.join(folder_path, file_name)
+
+                image = cv2.imread(image_path, cv2.IMREAD_GRAYSCALE)
+                image = cv2.resize(image, image_size)
+
+                X.append(image.flatten())
+                y.append(label)
+
+    X = np.array(X)
+    y = np.array(y)
+
+    return X, y
+
 # Initialize ML Models
 
 def get_models():
 
     models = [
 
-        ("KNN", KNeighborsClassifier(
-            n_neighbors=3
-        )),
+        (
+            "KNN",
+            KNeighborsClassifier(
+                n_neighbors=3
+            )
+        ),
 
-        ("SVM", SVC()),
+        (
+            "SVM",
+            SVC()
+        ),
 
-        ("Random Forest", RandomForestClassifier()),
+        (
+            "Random Forest",
+            RandomForestClassifier()
+        ),
 
-        ("Logistic Regression", LogisticRegression(
-            max_iter=2000
-        )),
+        (
+            "Logistic Regression",
+            LogisticRegression(
+                max_iter=2000,
+                random_state=0
+            )
+        ),
 
-        ("Neural Network", MLPClassifier(
-            max_iter=2000
-        ))
+        (
+            "Neural Network",
+            MLPClassifier(
+                max_iter=2000,
+                random_state=0
+            )
+        )
 
     ]
 
     return models
+
 
 # Train and Evaluate 
 
@@ -79,25 +176,23 @@ def train_and_test_model(
 
 # Run Experiments 10x for each ML model
 
-def run_experiments(
-    X,
-    y,
-    models,
-    num_runs=10
-):
+def run_experiments(X, y, models, num_runs=10):
 
     results = []
 
     for run in range(num_runs):
+        print(f"Starting run {run + 1} of {num_runs}")
 
         X_train, X_test, y_train, y_test = train_test_split(
             X,
             y,
             test_size=0.2,
-            random_state=run
+            random_state=run,
+            stratify=y
         )
 
         for model_name, model in models:
+            print(f"Training {model_name} on run {run + 1}")
 
             accuracy = train_and_test_model(
                 model,
@@ -107,17 +202,17 @@ def run_experiments(
                 y_test
             )
 
-            results.append({
+            print(f"Finished {model_name} on run {run + 1}")
 
+            results.append({
                 "Run": run + 1,
                 "Model": model_name,
                 "Accuracy": accuracy
-
             })
 
-    return pd.DataFrame(
-        results
-    )
+    print("Total results:", len(results))
+
+    return pd.DataFrame(results)
 
 
 
@@ -253,7 +348,7 @@ def plot_accuracy_error_bars(summary_df):
 
         plt.text(
             i,
-            max_val + 0.1,
+            max_val + 1.2,
             f"max={max_val:.2f}",
             ha="center",
             fontsize=8
@@ -261,7 +356,7 @@ def plot_accuracy_error_bars(summary_df):
 
         plt.text(
             i,
-            min_val - 0.4,
+            min_val - 1.2,
             f"min={min_val:.2f}",
             ha="center",
             fontsize=8
@@ -270,7 +365,7 @@ def plot_accuracy_error_bars(summary_df):
     plt.title("Average Accuracy with Min/Max Error Bars")
     plt.xlabel("Model")
     plt.ylabel("Accuracy (%)")
-    plt.ylim(94, 100)
+    plt.ylim(30, 100)
     plt.xticks(rotation=45)
 
     plt.show()
