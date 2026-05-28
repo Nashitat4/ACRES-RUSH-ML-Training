@@ -14,6 +14,63 @@ import pandas as pd
 import os
 import cv2
 import numpy as np
+import requests
+import zipfile
+
+
+def download_dataset(
+    url,
+    zip_path="Dataset_BUSI.zip",
+    dataset_folder="Dataset_BUSI"
+):
+
+    # Check if dataset already exists
+    if os.path.exists(dataset_folder):
+
+        print("Dataset already exists.")
+
+        return
+
+
+    print("Downloading dataset...")
+
+
+    # Download zip file
+    response = requests.get(
+        url,
+        stream=True
+    )
+
+    response.raise_for_status()
+
+
+    with open(
+        zip_path,
+        "wb"
+    ) as file:
+
+        for chunk in response.iter_content(
+            chunk_size=8192
+        ):
+
+            file.write(chunk)
+
+
+    print("Download complete.")
+    print("Extracting dataset...")
+
+
+    # Extract zip file
+    with zipfile.ZipFile(
+        zip_path,
+        "r"
+    ) as zip_ref:
+
+        zip_ref.extractall(".")
+
+
+    print("Dataset setup complete.")
+
 
 def inspect_busi_dataset(
     data_path="Dataset_BUSI/Dataset_BUSI_with_GT"
