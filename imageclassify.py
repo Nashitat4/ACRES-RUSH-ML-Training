@@ -17,6 +17,7 @@ import numpy as np
 import requests
 import zipfile
 from skimage import exposure
+from sklearn.decomposition import PCA
 
 
 def download_dataset(
@@ -180,6 +181,23 @@ def apply_histogram_equalization(X, image_size=(64, 64)):
 
     return np.array(equalized_images)
 
+
+# Dimensionality Reduction Functions
+
+def apply_pca(X, variance=0.95):
+
+    pca = PCA(
+        n_components=variance,
+        random_state=0
+    )
+
+    X_pca = pca.fit_transform(X)
+
+    print("Original shape:", X.shape)
+    print("PCA shape:", X_pca.shape)
+    print("Number of components:", pca.n_components_)
+
+    return X_pca, pca
     
 # Initialize ML Models
 
@@ -352,8 +370,15 @@ def plot_confusion_matrices(
 
 
 # Summarize Model Performance
-        
 def summarize_results(results_df):
+
+    model_order = [
+        "KNN",
+        "SVM",
+        "Random Forest",
+        "Logistic Regression",
+        "Neural Network"
+    ]
 
     summary_df = (
         results_df
@@ -366,15 +391,28 @@ def summarize_results(results_df):
     summary_df["min"] = (summary_df["min"] * 100).round(2)
     summary_df["max"] = (summary_df["max"] * 100).round(2)
 
-    summary_df = summary_df.sort_values(
+    rank_df = summary_df.sort_values(
         "mean",
         ascending=False
+    ).copy()
+
+    rank_df["Rank"] = range(
+        1,
+        len(rank_df) + 1
     )
 
-    summary_df["Rank"] = range(
-        1,
-        len(summary_df) + 1
+    summary_df = summary_df.merge(
+        rank_df[["Model", "Rank"]],
+        on="Model"
     )
+
+    summary_df["Model"] = pd.Categorical(
+        summary_df["Model"],
+        categories=model_order,
+        ordered=True
+    )
+
+    summary_df = summary_df.sort_values("Model")
 
     summary_df.columns = [
         "Model",
@@ -384,15 +422,31 @@ def summarize_results(results_df):
         "Rank"
     ]
 
+    summary_df = summary_df.reset_index(drop=True)
+
     return summary_df
 
 
-
-# Plot Accuracy with Error Bars
-
 def plot_accuracy_error_bars(summary_df):
 
+    model_order = [
+        "KNN",
+        "SVM",
+        "Random Forest",
+        "Logistic Regression",
+        "Neural Network"
+    ]
+
+    summary_df = summary_df.copy()
     summary_df.columns = summary_df.columns.str.strip()
+
+    summary_df["Model"] = pd.Categorical(
+        summary_df["Model"],
+        categories=model_order,
+        ordered=True
+    )
+
+    summary_df = summary_df.sort_values("Model")
 
     lower_error = (
         summary_df["Mean(%)"]
@@ -412,7 +466,7 @@ def plot_accuracy_error_bars(summary_df):
     plt.figure(figsize=(9, 6))
 
     plt.bar(
-        summary_df["Model"],
+        summary_df["Model"].astype(str),
         summary_df["Mean(%)"],
         yerr=errors,
         capsize=8,
