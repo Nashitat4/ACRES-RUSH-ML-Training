@@ -16,6 +16,7 @@ import cv2
 import numpy as np
 import requests
 import zipfile
+from skimage import exposure
 
 
 def download_dataset(
@@ -160,6 +161,26 @@ def load_busi_data(data_path="Dataset_BUSI/Dataset_BUSI_with_GT", image_size=(64
 
     return X, y
 
+
+# Image Preprocessing Functions
+
+def apply_histogram_equalization(X, image_size=(64, 64)):
+
+    equalized_images = []
+
+    for image in X:
+
+        image_2d = image.reshape(image_size)
+
+        equalized_image = exposure.equalize_hist(image_2d)
+
+        equalized_images.append(
+            equalized_image.flatten()
+        )
+
+    return np.array(equalized_images)
+
+    
 # Initialize ML Models
 
 def get_models():
@@ -405,7 +426,7 @@ def plot_accuracy_error_bars(summary_df):
 
         plt.text(
             i,
-            max_val + 1.2,
+            max_val + 2.0,
             f"max={max_val:.2f}",
             ha="center",
             fontsize=8
@@ -413,7 +434,7 @@ def plot_accuracy_error_bars(summary_df):
 
         plt.text(
             i,
-            min_val - 1.2,
+            min_val - 3.0,
             f"min={min_val:.2f}",
             ha="center",
             fontsize=8
@@ -422,7 +443,7 @@ def plot_accuracy_error_bars(summary_df):
     plt.title("Average Accuracy with Min/Max Error Bars")
     plt.xlabel("Model")
     plt.ylabel("Accuracy (%)")
-    plt.ylim(30, 100)
+    plt.ylim(20, 100)
     plt.xticks(rotation=45)
 
     plt.show()
