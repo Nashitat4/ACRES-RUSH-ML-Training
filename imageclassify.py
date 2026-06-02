@@ -162,8 +162,73 @@ def load_busi_data(data_path="Dataset_BUSI/Dataset_BUSI_with_GT", image_size=(64
 
     return X, y
 
+# Image Viewing 
 
-# Image Preprocessing Functions
+def show_sample_images(
+    data_path="Dataset_BUSI/Dataset_BUSI_with_GT"
+):
+
+    classes = [
+        "benign",
+        "malignant",
+        "normal"
+    ]
+
+    for class_name in classes:
+
+        folder = os.path.join(
+            data_path,
+            class_name
+        )
+
+        files = sorted(
+            [
+                f for f in os.listdir(folder)
+                if (
+                    "mask" not in f.lower()
+                    and f.lower().endswith(".png")
+                )
+            ]
+        )
+
+        image_path = os.path.join(
+            folder,
+            files[0]
+        )
+
+        image = cv2.imread(
+            image_path,
+            cv2.IMREAD_GRAYSCALE
+        )
+
+        if image is None:
+
+            print(
+                f"Failed to load {image_path}"
+            )
+
+            continue
+
+        plt.figure(figsize=(4, 4))
+
+        plt.imshow(
+            image,
+            cmap="gray"
+        )
+
+        plt.title(
+            f"{class_name}"
+        )
+
+        plt.axis("off")
+
+        plt.show()
+
+
+
+
+    
+# Image Preprocessing Functions (Histogram Equalization) 
 
 def apply_histogram_equalization(X, image_size=(64, 64)):
 
@@ -182,23 +247,88 @@ def apply_histogram_equalization(X, image_size=(64, 64)):
     return np.array(equalized_images)
 
 
-# Dimensionality Reduction Functions
+# PCA and Dimensionality 
 
-def apply_pca(X, variance=0.95):
+def run_pca_experiments(X, y, models, variance=0.95, num_runs=10):
 
-    pca = PCA(
-        n_components=variance,
-        random_state=0
+    results = []
+
+    for run in range(num_runs):
+
+        print(f"Starting run {run + 1} of {num_runs}")
+
+        X_train, X_test, y_train, y_test = train_test_split(
+            X,
+            y,
+            test_size=0.2,
+            random_state=run,
+            stratify=y
+        )
+
+        pca = PCA(
+            n_components=variance,
+            random_state=0
+        )
+
+        X_train_pca = pca.fit_transform(X_train)
+        X_test_pca = pca.transform(X_test)
+
+        print("PCA components:", pca.n_components_)
+
+        for model_name, model in models:
+
+            print(f"Training {model_name} on run {run + 1}")
+
+            accuracy = train_and_test_model(
+                model,
+                X_train_pca,
+                X_test_pca,
+                y_train,
+                y_test
+            )
+
+            print(f"Finished {model_name} on run {run + 1}")
+
+            results.append({
+                "Run": run + 1,
+                "Model": model_name,
+                "Accuracy": accuracy
+            })
+
+    return pd.DataFrame(results)
+    
+
+# Gaussian+ Blur
+
+def apply_gaussian_blur(
+    X,
+    image_size=(64, 64)
+):
+
+    blurred_images = []
+
+    for image in X:
+
+        image_2d = image.reshape(
+            image_size
+        )
+
+        blurred_image = cv2.GaussianBlur(
+            image_2d,
+            (5, 5),
+            0
+        )
+
+        blurred_images.append(
+            blurred_image.flatten()
+        )
+
+    return np.array(
+        blurred_images
     )
 
-    X_pca = pca.fit_transform(X)
 
-    print("Original shape:", X.shape)
-    print("PCA shape:", X_pca.shape)
-    print("Number of components:", pca.n_components_)
 
-    return X_pca, pca
-    
 # Initialize ML Models
 
 def get_models():
@@ -427,8 +557,10 @@ def summarize_results(results_df):
     return summary_df
 
 
-def plot_accuracy_error_bars(summary_df):
-
+def plot_accuracy_error_bars(
+    summary_df,
+    title="Average Accuracy with Min/Max Error Bars"
+):
     model_order = [
         "KNN",
         "SVM",
@@ -494,7 +626,7 @@ def plot_accuracy_error_bars(summary_df):
             fontsize=8
         )
 
-    plt.title("Average Accuracy with Min/Max Error Bars")
+    plt.title(title)    
     plt.xlabel("Model")
     plt.ylabel("Accuracy (%)")
     plt.ylim(20, 100)
