@@ -226,9 +226,614 @@ def show_sample_images(
 
 
 
+def get_first_image_path(
+    data_path,
+    class_name
+):
+
+    folder_path = os.path.join(
+        data_path,
+        class_name
+    )
+
+    image_files = sorted(
+        [
+            file_name for file_name in os.listdir(folder_path)
+            if (
+                "mask" not in file_name.lower()
+                and file_name.lower().endswith((".png", ".jpg", ".jpeg"))
+            )
+        ]
+    )
+
+    return os.path.join(
+        folder_path,
+        image_files[0]
+    )
+
+
+def load_image_for_display(
+    image_path,
+    image_size=(64, 64)
+):
+
+    image = cv2.imread(
+        image_path,
+        cv2.IMREAD_GRAYSCALE
+    )
+
+    resized_image = cv2.resize(
+        image,
+        image_size
+    )
+
+    return resized_image
+
+
+def preprocess_image_for_display(
+    image,
+    method="original"
+):
+
+    if method == "original":
+        processed_image = image
+
+    elif method == "gaussian":
+        processed_image = cv2.GaussianBlur(
+            image,
+            (5, 5),
+            0
+        )
+
+    elif method == "histogram":
+        processed_image = exposure.equalize_hist(
+            image
+        )
+
+    elif method == "gaussian_histogram":
+        blurred_image = cv2.GaussianBlur(
+            image,
+            (5, 5),
+            0
+        )
+
+        processed_image = exposure.equalize_hist(
+            blurred_image
+        )
+
+    else:
+        raise ValueError(
+            "method must be original, gaussian, histogram, or gaussian_histogram"
+        )
+
+    return processed_image
+
+
+def show_sample_images_by_method(
+    data_path="Dataset_BUSI/Dataset_BUSI_with_GT",
+    method="original",
+    image_size=(64, 64)
+):
+
+    class_names = [
+        "benign",
+        "malignant",
+        "normal"
+    ]
+
+    plt.figure(figsize=(12, 4))
+
+    for index, class_name in enumerate(class_names):
+
+        image_path = get_first_image_path(
+            data_path,
+            class_name
+        )
+
+        image = load_image_for_display(
+            image_path,
+            image_size
+        )
+
+        processed_image = preprocess_image_for_display(
+            image,
+            method
+        )
+
+        plt.subplot(
+            1,
+            len(class_names),
+            index + 1
+        )
+
+        plt.imshow(
+            processed_image,
+            cmap="gray"
+        )
+
+        plt.title(
+            f"{class_name} - {method}"
+        )
+
+        plt.axis("off")
+
+    plt.tight_layout()
+    plt.show()
+
+# comparing original image vs after applying PreProcessing  
+# ------------------------------------------------------
+def compare_preprocessing_before_after(
+    data_path="Dataset_BUSI/Dataset_BUSI_with_GT",
+    method="histogram",
+    image_size=(256, 256)
+):
+
+    class_names = [
+        "benign",
+        "malignant",
+        "normal"
+    ]
+
+    plt.figure(figsize=(8, 10))
+
+    for index, class_name in enumerate(class_names):
+
+        image_path = get_first_image_path(
+            data_path,
+            class_name
+        )
+
+        original_image = load_image_for_display(
+            image_path,
+            image_size
+        )
+
+        processed_image = preprocess_image_for_display(
+            original_image,
+            method
+        )
+
+        plt.subplot(
+            len(class_names),
+            2,
+            index * 2 + 1
+        )
+
+        plt.imshow(
+            original_image,
+            cmap="gray"
+        )
+
+        plt.title(
+            f"{class_name} - original"
+        )
+
+        plt.axis("off")
+
+        plt.subplot(
+            len(class_names),
+            2,
+            index * 2 + 2
+        )
+
+        plt.imshow(
+            processed_image,
+            cmap="gray"
+        )
+
+        plt.title(
+            f"{class_name} - {method}"
+        )
+
+        plt.axis("off")
+
+    plt.tight_layout()
+    plt.show()    
+
+
+# Combined Comparison Graphs
+# ==================================================
+
+from matplotlib.colors import LinearSegmentedColormap
+
+
+def create_all_preprocessing_comparison_table(
+    summary_df,
+    equalized_summary_df,
+    pca_summary_df,
+    hist_pca_summary_df,
+    blur_summary_df,
+    blur_hist_summary_df
+):
+
+    comparison_table = pd.DataFrame({
+        "Model": summary_df["Model"],
+        "Original": summary_df["Mean(%)"],
+        "Histogram": equalized_summary_df["Mean(%)"],
+        "PCA": pca_summary_df["Mean(%)"],
+        "Histogram + PCA": hist_pca_summary_df["Mean(%)"],
+        "Gaussian": blur_summary_df["Mean(%)"],
+        "Gaussian + Histogram": blur_hist_summary_df["Mean(%)"]
+    })
+
+    return comparison_table
+
+
+def plot_preprocessing_heatmap(
+    comparison_table,
+    title="Mean Accuracy Across Preprocessing Methods"
+):
+
+    graph_data = comparison_table.set_index("Model")
+
+    color_palette = [
+       
+    "#FF91A4",  # salmon pink
+    "#FD3F92",  # french fuchsia
+    "#FF69B4",  # hot pink
+    "#E75480",  # dark pink
+    "#FFBCD9",  # cotton candy
+    "#800000"   # maroon
+    ]
+
+    custom_color_map = LinearSegmentedColormap.from_list(
+        "custom_heatmap_palette",
+        color_palette
+    )
+
+    plt.figure(figsize=(12, 6))
+
+    plt.imshow(
+        graph_data,
+        aspect="auto",
+        cmap=custom_color_map
+    )
+
+    plt.colorbar(
+        label="Mean Accuracy (%)"
+    )
+
+    plt.xticks(
+        range(len(graph_data.columns)),
+        graph_data.columns,
+        rotation=35,
+        ha="right"
+    )
+
+    plt.yticks(
+        range(len(graph_data.index)),
+        graph_data.index
+    )
+
+    for row_index in range(len(graph_data.index)):
+
+        for column_index in range(len(graph_data.columns)):
+
+            value = graph_data.iloc[
+                row_index,
+                column_index
+            ]
+
+            text_color = "white" if value >= 65 else "black"
+
+            plt.text(
+                column_index,
+                row_index,
+                f"{value:.1f}",
+                ha="center",
+                va="center",
+                color=text_color,
+                fontsize=9,
+                fontweight="bold"
+            )
+
+    plt.title(
+        title,
+        fontsize=16,
+        fontweight="bold"
+    )
+
+    plt.tight_layout()
+    plt.show()
+
+
+## 3D Bar Graph:
+## ==============
+
+def plot_preprocessing_bar_graph(
+    comparison_table,
+    title="Mean Accuracy Across Preprocessing Methods"
+):
+
+    graph_data = comparison_table.set_index("Model")
+
+    color_palette = [
+        "powderblue",
+        "lightskyblue",
+        "cornflowerblue",
+        "royalblue",
+        "mediumblue",
+        "navy"
+    ]
+
+    axis = graph_data.plot(
+        kind="bar",
+        figsize=(30, 13),
+        width=0.95,
+        color=color_palette,
+        edgecolor="none"
+    )
+
+    plt.title(
+        title,
+        fontsize=22,
+        fontweight="bold"
+    )
+
+    plt.xlabel(
+        "Model",
+        fontsize=18,
+        fontweight="bold"
+    )
+
+    plt.ylabel(
+        "Mean Accuracy (%)",
+        fontsize=18,
+        fontweight="bold"
+    )
+
+    plt.xticks(
+        rotation=0,
+        fontsize=16,
+        fontweight="bold"
+    )
+
+    plt.ylim(
+        40,
+        82
+    )
+
+    plt.legend(
+        title="Preprocessing Method",
+        bbox_to_anchor=(1.02, 1),
+        loc="upper left",
+        fontsize=15,
+        title_fontsize=17,
+        borderpad=1.2,
+        labelspacing=1.0
+    )
+
+    for container, experiment_name in zip(
+        axis.containers,
+        graph_data.columns
+    ):
+
+        axis.bar_label(
+            container,
+            labels=[
+                experiment_name
+                for _ in container
+            ],
+            rotation=90,
+            fontsize=16,
+            label_type="center",
+            color="white",
+            fontweight="bold"
+        )
+
+        axis.bar_label(
+            container,
+            fmt="%.1f",
+            fontsize=15,
+            padding=5
+        )
+
+    plt.grid(
+        axis="y",
+        linestyle="--",
+        alpha=0.3
+    )
+    plt.figtext(
+        0.5,
+        -0.03,
+        "Results are based on 10 runs for each model.",
+        ha="center",
+        fontsize=16,
+        fontweight="bold"
+    )
+plt.tight_layout(
+    rect=[0, 0.06, 1, 1]
+)
+
+
+## Modular function for graphing other preprocessings
+
+def get_preprocessing_method_title(method):
+
+    method_titles = {
+        "histogram": "Histogram Equalization",
+        "gaussian": "Gaussian Blur",
+        "gaussian_histogram": "Gaussian Blur + Histogram Equalization"
+    }
+
+    return method_titles.get(
+        method,
+        method
+    )
+
+
+def plot_preprocessing_histograms(
+    image_path,
+    method="histogram",
+    image_size=(256, 256)
+):
+
+    original_image = load_image_for_display(
+        image_path,
+        image_size
+    )
+
+    processed_image = preprocess_image_for_display(
+        original_image,
+        method
+    )
+
+    method_title = get_preprocessing_method_title(
+        method
+    )
+
+    plt.figure(figsize=(12, 8))
+
+    plt.subplot(2, 2, 1)
+    plt.imshow(
+        original_image,
+        cmap="gray"
+    )
+    plt.title("Original Image")
+    plt.axis("off")
+
+    plt.subplot(2, 2, 2)
+    plt.hist(
+        original_image.ravel(),
+        bins=256,
+        range=(0, 255),
+        color="maroon"
+    )
+    plt.title("Original Histogram")
+    plt.xlabel("Pixel Intensity")
+    plt.ylabel("Pixel Count")
+
+    plt.subplot(2, 2, 3)
+    plt.imshow(
+        processed_image,
+        cmap="gray"
+    )
+    plt.title(
+        f"{method_title} Image"
+    )
+    plt.axis("off")
+
+    plt.subplot(2, 2, 4)
+    plt.hist(
+        processed_image.ravel(),
+        bins=256,
+        color="darkred"
+    )
+    plt.title(
+        f"{method_title} Histogram"
+    )
+    plt.xlabel("Pixel Intensity")
+    plt.ylabel("Pixel Count")
+
+    plt.tight_layout()
+    plt.show()
+
+
+
+## compare_all_preprocessing_histograms()
+## ======================================
+
+def compare_all_preprocessing_histograms(
+    image_path,
+    image_size=(256, 256)
+):
+
+    original_image = load_image_for_display(
+        image_path,
+        image_size
+    )
+
+    preprocessing_methods = [
+        ("Original", "original"),
+        ("Gaussian Blur", "gaussian"),
+        ("Histogram Equalization", "histogram"),
+        (
+            "Gaussian Blur + Histogram Equalization",
+            "gaussian_histogram"
+        )
+    ]
+
+    histogram_colors = [
+        "maroon",
+        "darkred",
+        "purple",
+        "mediumvioletred"
+    ]
+
+    figure = plt.figure(
+        figsize=(16, 20)
+    )
+
+    grid = figure.add_gridspec(
+        nrows=4,
+        ncols=2,
+        width_ratios=[1, 2],
+        hspace=0.45,
+        wspace=0.25
+    )
+
+    for row_index, (
+        (method_title, method_name),
+        histogram_color
+    ) in enumerate(
+        zip(
+            preprocessing_methods,
+            histogram_colors
+        )
+    ):
+
+        processed_image = preprocess_image_for_display(
+            original_image,
+            method_name
+        )
+
+        image_axis = figure.add_subplot(
+            grid[row_index, 0]
+        )
+
+        histogram_axis = figure.add_subplot(
+            grid[row_index, 1]
+        )
+
+        image_axis.imshow(
+            processed_image,
+            cmap="gray"
+        )
+
+        image_axis.set_title(
+            f"{method_title} Image",
+            fontsize=14,
+            fontweight="bold"
+        )
+
+        image_axis.axis("off")
+
+        histogram_axis.hist(
+            processed_image.ravel(),
+            bins=256,
+            color=histogram_color
+        )
+
+        histogram_axis.set_title(
+            f"{method_title} Histogram",
+            fontsize=14,
+            fontweight="bold"
+        )
+
+        histogram_axis.set_xlabel(
+            "Pixel Intensity"
+        )
+
+        histogram_axis.set_ylabel(
+            "Pixel Count"
+        )
+
+    plt.show()
+
 
     
 # Image Preprocessing Functions (Histogram Equalization) 
+# -----------------------------------------------------------
 
 def apply_histogram_equalization(X, image_size=(64, 64)):
 
