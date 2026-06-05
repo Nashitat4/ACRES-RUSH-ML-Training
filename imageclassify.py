@@ -1,4 +1,5 @@
 # Import Required Libraries
+# ==========================
 
 from sklearn.datasets import load_digits
 from sklearn.model_selection import train_test_split
@@ -73,6 +74,8 @@ def download_dataset(
 
     print("Dataset setup complete.")
 
+# Dataset Inspection: 
+# =====================
 
 def inspect_busi_dataset(
     data_path="Dataset_BUSI/Dataset_BUSI_with_GT"
@@ -162,7 +165,9 @@ def load_busi_data(data_path="Dataset_BUSI/Dataset_BUSI_with_GT", image_size=(64
 
     return X, y
 
-# Image Viewing 
+# IMAGE VISUALIZATION
+# =====================
+
 
 def show_sample_images(
     data_path="Dataset_BUSI/Dataset_BUSI_with_GT"
@@ -238,6 +243,35 @@ def get_first_image_path(
 
     image_files = sorted(
         [
+            file_name
+            for file_name in os.listdir(folder_path)
+            if (
+                "mask" not in file_name.lower()
+                and file_name.lower().endswith(
+                    (".png", ".jpg", ".jpeg")
+                )
+            )
+        ]
+    )
+
+    return os.path.join(
+        folder_path,
+        image_files[0]
+    )
+
+def get_image_path_by_index(
+    data_path="Dataset_BUSI/Dataset_BUSI_with_GT",
+    class_name="benign",
+    image_index=0
+):
+
+    folder_path = os.path.join(
+        data_path,
+        class_name
+    )
+
+    image_files = sorted(
+        [
             file_name for file_name in os.listdir(folder_path)
             if (
                 "mask" not in file_name.lower()
@@ -248,14 +282,17 @@ def get_first_image_path(
 
     return os.path.join(
         folder_path,
-        image_files[0]
+        image_files[image_index]
     )
+
+
 
 
 def load_image_for_display(
     image_path,
     image_size=(64, 64)
 ):
+
 
     image = cv2.imread(
         image_path,
@@ -269,6 +306,8 @@ def load_image_for_display(
 
     return resized_image
 
+# IMAGE PREPROCESSING FOR VISUALIZATION
+# ======================================
 
 def preprocess_image_for_display(
     image,
@@ -360,8 +399,10 @@ def show_sample_images_by_method(
     plt.tight_layout()
     plt.show()
 
-# comparing original image vs after applying PreProcessing  
-# ------------------------------------------------------
+    
+# HISTOGRAM VISUALIZATION
+# ==========================
+
 def compare_preprocessing_before_after(
     data_path="Dataset_BUSI/Dataset_BUSI_with_GT",
     method="histogram",
@@ -432,7 +473,7 @@ def compare_preprocessing_before_after(
 
 
 # Combined Comparison Graphs
-# ==================================================
+# =============================
 
 from matplotlib.colors import LinearSegmentedColormap
 
@@ -447,94 +488,30 @@ def create_all_preprocessing_comparison_table(
 ):
 
     comparison_table = pd.DataFrame({
+
         "Model": summary_df["Model"],
+
         "Original": summary_df["Mean(%)"],
+        "Original Std": summary_df["Std(%)"],
+
         "Histogram": equalized_summary_df["Mean(%)"],
+        "Histogram Std": equalized_summary_df["Std(%)"],
+
         "PCA": pca_summary_df["Mean(%)"],
+        "PCA Std": pca_summary_df["Std(%)"],
+
         "Histogram + PCA": hist_pca_summary_df["Mean(%)"],
+        "Histogram + PCA Std": hist_pca_summary_df["Std(%)"],
+
         "Gaussian": blur_summary_df["Mean(%)"],
-        "Gaussian + Histogram": blur_hist_summary_df["Mean(%)"]
+        "Gaussian Std": blur_summary_df["Std(%)"],
+
+        "Gaussian + Histogram": blur_hist_summary_df["Mean(%)"],
+        "Gaussian + Histogram Std": blur_hist_summary_df["Std(%)"]
+
     })
 
     return comparison_table
-
-
-def plot_preprocessing_heatmap(
-    comparison_table,
-    title="Mean Accuracy Across Preprocessing Methods"
-):
-
-    graph_data = comparison_table.set_index("Model")
-
-    color_palette = [
-       
-    "#FF91A4",  # salmon pink
-    "#FD3F92",  # french fuchsia
-    "#FF69B4",  # hot pink
-    "#E75480",  # dark pink
-    "#FFBCD9",  # cotton candy
-    "#800000"   # maroon
-    ]
-
-    custom_color_map = LinearSegmentedColormap.from_list(
-        "custom_heatmap_palette",
-        color_palette
-    )
-
-    plt.figure(figsize=(12, 6))
-
-    plt.imshow(
-        graph_data,
-        aspect="auto",
-        cmap=custom_color_map
-    )
-
-    plt.colorbar(
-        label="Mean Accuracy (%)"
-    )
-
-    plt.xticks(
-        range(len(graph_data.columns)),
-        graph_data.columns,
-        rotation=35,
-        ha="right"
-    )
-
-    plt.yticks(
-        range(len(graph_data.index)),
-        graph_data.index
-    )
-
-    for row_index in range(len(graph_data.index)):
-
-        for column_index in range(len(graph_data.columns)):
-
-            value = graph_data.iloc[
-                row_index,
-                column_index
-            ]
-
-            text_color = "white" if value >= 65 else "black"
-
-            plt.text(
-                column_index,
-                row_index,
-                f"{value:.1f}",
-                ha="center",
-                va="center",
-                color=text_color,
-                fontsize=9,
-                fontweight="bold"
-            )
-
-    plt.title(
-        title,
-        fontsize=16,
-        fontweight="bold"
-    )
-
-    plt.tight_layout()
-    plt.show()
 
 
 ## 3D Bar Graph:
@@ -542,10 +519,30 @@ def plot_preprocessing_heatmap(
 
 def plot_preprocessing_bar_graph(
     comparison_table,
-    title="Mean Accuracy Across Preprocessing Methods"
+    title="Mean Classification Accuracy Across Preprocessing Methods",
+    group_spacing=1.75
+
 ):
 
     graph_data = comparison_table.set_index("Model")
+
+    mean_columns = [
+        "Original",
+        "Histogram",
+        "PCA",
+        "Histogram + PCA",
+        "Gaussian",
+        "Gaussian + Histogram"
+    ]
+
+    std_columns = [
+        "Original Std",
+        "Histogram Std",
+        "PCA Std",
+        "Histogram + PCA Std",
+        "Gaussian Std",
+        "Gaussian + Histogram Std"
+    ]
 
     color_palette = [
         "powderblue",
@@ -556,24 +553,71 @@ def plot_preprocessing_bar_graph(
         "navy"
     ]
 
-    axis = graph_data.plot(
-        kind="bar",
-        figsize=(30, 13),
-        width=0.95,
-        color=color_palette,
-        edgecolor="none"
-    )
+    num_models = len(graph_data.index)
+    num_methods = len(mean_columns)
+
+    bar_width = 0.22
+
+    x_positions = np.arange(num_models) * group_spacing
+
+    plt.figure(figsize=(26, 11))
+
+    for method_index, method_name in enumerate(mean_columns):
+
+        bar_positions = (
+            x_positions
+            + method_index * bar_width
+        )
+
+        bars = plt.bar(
+            bar_positions,
+            graph_data[method_name],
+            width=bar_width,
+            yerr=graph_data[std_columns[method_index]],
+            capsize=5,
+            color=color_palette[method_index],
+            label=method_name
+        )
+
+        plt.bar_label(
+            bars,
+            fmt="%.1f",
+            fontsize=13,
+            padding=7
+        )
+
+        plt.bar_label(
+            bars,
+            labels=[method_name] * len(bars),
+            rotation=90,
+            fontsize=14,
+            label_type="center",
+            color="white",
+            fontweight="bold"
+        )
 
     plt.title(
         title,
-        fontsize=22,
-        fontweight="bold"
+        fontsize=20,
+        fontweight="bold",
+        x=0.50,
+        y=1.02
+    )
+    
+    plt.figtext(
+    0.45,
+    0.92,
+    "Bars show mean accuracy across 10 runs; error bars show ±1 standard deviation.",
+    ha="center",
+    fontsize=15
     )
 
+    
     plt.xlabel(
         "Model",
         fontsize=18,
-        fontweight="bold"
+        fontweight="bold",
+        labelpad=20
     )
 
     plt.ylabel(
@@ -583,69 +627,32 @@ def plot_preprocessing_bar_graph(
     )
 
     plt.xticks(
-        rotation=0,
-        fontsize=16,
+        x_positions + (num_methods - 1) * bar_width / 2,
+        graph_data.index,
+        fontsize=15,
         fontweight="bold"
     )
 
-    plt.ylim(
-        40,
-        82
-    )
+    plt.ylim(40, 85)
 
     plt.legend(
         title="Preprocessing Method",
+        title_fontsize=15,
+        fontsize=14,
         bbox_to_anchor=(1.02, 1),
-        loc="upper left",
-        fontsize=15,
-        title_fontsize=17,
-        borderpad=1.2,
-        labelspacing=1.0
+        loc="upper left"
     )
-
-    for container, experiment_name in zip(
-        axis.containers,
-        graph_data.columns
-    ):
-
-        axis.bar_label(
-            container,
-            labels=[
-                experiment_name
-                for _ in container
-            ],
-            rotation=90,
-            fontsize=16,
-            label_type="center",
-            color="white",
-            fontweight="bold"
-        )
-
-        axis.bar_label(
-            container,
-            fmt="%.1f",
-            fontsize=15,
-            padding=5
-        )
 
     plt.grid(
         axis="y",
         linestyle="--",
         alpha=0.3
     )
-    plt.figtext(
-        0.5,
-        -0.03,
-        "Results are based on 10 runs for each model.",
-        ha="center",
-        fontsize=16,
-        fontweight="bold"
-    )
-plt.tight_layout(
-    rect=[0, 0.06, 1, 1]
-)
 
+    plt.tight_layout()
+    plt.show()
 
+    
 ## Modular function for graphing other preprocessings
 
 def get_preprocessing_method_title(method):
@@ -661,12 +668,17 @@ def get_preprocessing_method_title(method):
         method
     )
 
-
 def plot_preprocessing_histograms(
-    image_path,
     method="histogram",
+    class_name="benign",
+    image_index=0,
     image_size=(256, 256)
 ):
+
+    image_path = get_image_path_by_index(
+        class_name=class_name,
+        image_index=image_index
+    )
 
     original_image = load_image_for_display(
         image_path,
@@ -685,43 +697,24 @@ def plot_preprocessing_histograms(
     plt.figure(figsize=(12, 8))
 
     plt.subplot(2, 2, 1)
-    plt.imshow(
-        original_image,
-        cmap="gray"
-    )
-    plt.title("Original Image")
+    plt.imshow(original_image, cmap="gray")
+    plt.title(f"Original Image: {class_name}")
     plt.axis("off")
 
     plt.subplot(2, 2, 2)
-    plt.hist(
-        original_image.ravel(),
-        bins=256,
-        range=(0, 255),
-        color="maroon"
-    )
+    plt.hist(original_image.ravel(), bins=256, color="maroon")
     plt.title("Original Histogram")
     plt.xlabel("Pixel Intensity")
     plt.ylabel("Pixel Count")
 
     plt.subplot(2, 2, 3)
-    plt.imshow(
-        processed_image,
-        cmap="gray"
-    )
-    plt.title(
-        f"{method_title} Image"
-    )
+    plt.imshow(processed_image, cmap="gray")
+    plt.title(f"{method_title} Image")
     plt.axis("off")
 
     plt.subplot(2, 2, 4)
-    plt.hist(
-        processed_image.ravel(),
-        bins=256,
-        color="darkred"
-    )
-    plt.title(
-        f"{method_title} Histogram"
-    )
+    plt.hist(processed_image.ravel(), bins=256, color="darkred")
+    plt.title(f"{method_title} Histogram")
     plt.xlabel("Pixel Intensity")
     plt.ylabel("Pixel Count")
 
@@ -729,14 +722,19 @@ def plot_preprocessing_histograms(
     plt.show()
 
 
-
 ## compare_all_preprocessing_histograms()
 ## ======================================
 
 def compare_all_preprocessing_histograms(
-    image_path,
+    class_name="benign",
+    image_index=0,
     image_size=(256, 256)
 ):
+
+    image_path = get_image_path_by_index(
+        class_name=class_name,
+        image_index=image_index
+    )
 
     original_image = load_image_for_display(
         image_path,
@@ -760,9 +758,7 @@ def compare_all_preprocessing_histograms(
         "mediumvioletred"
     ]
 
-    figure = plt.figure(
-        figsize=(16, 20)
-    )
+    figure = plt.figure(figsize=(16, 20))
 
     grid = figure.add_gridspec(
         nrows=4,
@@ -772,14 +768,8 @@ def compare_all_preprocessing_histograms(
         wspace=0.25
     )
 
-    for row_index, (
-        (method_title, method_name),
-        histogram_color
-    ) in enumerate(
-        zip(
-            preprocessing_methods,
-            histogram_colors
-        )
+    for row_index, ((method_title, method_name), histogram_color) in enumerate(
+        zip(preprocessing_methods, histogram_colors)
     ):
 
         processed_image = preprocess_image_for_display(
@@ -787,25 +777,15 @@ def compare_all_preprocessing_histograms(
             method_name
         )
 
-        image_axis = figure.add_subplot(
-            grid[row_index, 0]
-        )
+        image_axis = figure.add_subplot(grid[row_index, 0])
+        histogram_axis = figure.add_subplot(grid[row_index, 1])
 
-        histogram_axis = figure.add_subplot(
-            grid[row_index, 1]
-        )
-
-        image_axis.imshow(
-            processed_image,
-            cmap="gray"
-        )
-
+        image_axis.imshow(processed_image, cmap="gray")
         image_axis.set_title(
-            f"{method_title} Image",
+            f"{method_title} Image: {class_name}",
             fontsize=14,
             fontweight="bold"
         )
-
         image_axis.axis("off")
 
         histogram_axis.hist(
@@ -813,27 +793,23 @@ def compare_all_preprocessing_histograms(
             bins=256,
             color=histogram_color
         )
-
         histogram_axis.set_title(
             f"{method_title} Histogram",
             fontsize=14,
             fontweight="bold"
         )
-
-        histogram_axis.set_xlabel(
-            "Pixel Intensity"
-        )
-
-        histogram_axis.set_ylabel(
-            "Pixel Count"
-        )
+        histogram_axis.set_xlabel("Pixel Intensity")
+        histogram_axis.set_ylabel("Pixel Count")
 
     plt.show()
 
-
     
-# Image Preprocessing Functions (Histogram Equalization) 
-# -----------------------------------------------------------
+# Image Preprocessing Functions 
+# ==============================
+
+# Histogram Equalization
+# +++++++++++++++++++++++++
+
 
 def apply_histogram_equalization(X, image_size=(64, 64)):
 
@@ -853,7 +829,35 @@ def apply_histogram_equalization(X, image_size=(64, 64)):
 
 
 # PCA and Dimensionality 
+# ++++++++++++++++++++++++++
 
+def apply_pca(
+    X,
+    variance=0.95
+):
+
+    pca = PCA(
+        n_components=variance,
+        random_state=0
+    )
+
+    X_pca = pca.fit_transform(
+        X
+    )
+
+    print(
+        "PCA components:",
+        pca.n_components_
+    )
+
+    return X_pca
+
+
+
+
+
+
+    
 def run_pca_experiments(X, y, models, variance=0.95, num_runs=10):
 
     results = []
@@ -904,6 +908,7 @@ def run_pca_experiments(X, y, models, variance=0.95, num_runs=10):
     
 
 # Gaussian+ Blur
+# ++++++++++++++
 
 def apply_gaussian_blur(
     X,
@@ -934,7 +939,8 @@ def apply_gaussian_blur(
 
 
 
-# Initialize ML Models
+# Initialize 5 ML Models
+#========================
 
 def get_models():
 
@@ -1048,6 +1054,7 @@ def run_experiments(X, y, models, num_runs=10):
 
 
 # Generate Confusion Matrices
+# ============================
 
 
 from sklearn.metrics import confusion_matrix
@@ -1105,6 +1112,8 @@ def plot_confusion_matrices(
 
 
 # Summarize Model Performance
+# ============================
+
 def summarize_results(results_df):
 
     model_order = [
@@ -1118,13 +1127,14 @@ def summarize_results(results_df):
     summary_df = (
         results_df
         .groupby("Model")["Accuracy"]
-        .agg(["mean", "min", "max"])
+        .agg(["mean", "min", "max", "std"])
         .reset_index()
     )
 
     summary_df["mean"] = (summary_df["mean"] * 100).round(2)
     summary_df["min"] = (summary_df["min"] * 100).round(2)
     summary_df["max"] = (summary_df["max"] * 100).round(2)
+    summary_df["std"] = (summary_df["std"] * 100).round(2)
 
     rank_df = summary_df.sort_values(
         "mean",
@@ -1154,14 +1164,17 @@ def summarize_results(results_df):
         "Mean(%)",
         "Min(%)",
         "Max(%)",
+        "Std(%)",
         "Rank"
     ]
 
     summary_df = summary_df.reset_index(drop=True)
 
     return summary_df
-
-
+    
+# Accuracy Bar Graph with MIN/MAX
+# ================================
+    
 def plot_accuracy_error_bars(
     summary_df,
     title="Average Accuracy with Min/Max Error Bars"
