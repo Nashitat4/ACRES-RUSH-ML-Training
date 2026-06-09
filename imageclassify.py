@@ -19,6 +19,8 @@ import requests
 import zipfile
 from skimage import exposure
 from sklearn.decomposition import PCA
+from tpot import TPOTClassifier
+
 
 
 def download_dataset(
@@ -1251,3 +1253,106 @@ def plot_accuracy_error_bars(
     plt.xticks(rotation=45)
 
     plt.show()
+
+
+
+
+
+# TPOT Evaluation:
+# ==================
+
+
+def run_tpot_once(
+    X_train,
+    y_train,
+    X_test,
+    y_test,
+    run_number=0
+):
+
+    print("Starting TPOT search...")
+    
+    tpot = TPOTClassifier(
+    search_space="linear",
+    cv=5,
+    max_time_mins=30,
+    max_eval_time_mins=5,
+    random_state=run_number,
+    verbose=2,
+    n_jobs=1
+)
+    
+    tpot.fit(
+        X_train,
+        y_train
+    )
+
+    print("TPOT search finished")
+
+    predictions = tpot.predict(
+        X_test
+    )
+
+    accuracy = accuracy_score(
+        y_test,
+        predictions
+    )
+
+    return accuracy, tpot
+
+def evaluate_tpot(
+    X,
+    y,
+    num_runs=1
+):
+
+    results = []
+
+    for run in range(num_runs):
+
+        print(f"\nStarting TPOT Run {run + 1} of {num_runs}")
+
+        X_train, X_test, y_train, y_test = train_test_split(
+            X,
+            y,
+            test_size=0.2,
+            stratify=y,
+            random_state=run
+        )
+
+        print("Data split complete")
+        print("Starting TPOT search...")
+
+        try:
+            accuracy, tpot_model = run_tpot_once(
+                X_train,
+                y_train,
+                X_test,
+                y_test,
+                run_number=run
+            )
+
+            print(f"Finished TPOT Run {run + 1}")
+            print(f"Accuracy: {accuracy:.4f}")
+
+            pipeline_text = str(tpot_model.fitted_pipeline_)
+
+        except Exception as error:
+            print(f"TPOT Run {run + 1} failed")
+            print("Error:", error)
+
+            accuracy = np.nan
+            pipeline_text = "Failed"
+
+        results.append(
+            {
+                "Run": run + 1,
+                "Model": "TPOT",
+                "Accuracy": accuracy,
+                "Best Pipeline": pipeline_text
+            }
+        )
+
+    print("\nAll TPOT runs attempted")
+
+    return pd.DataFrame(results)
