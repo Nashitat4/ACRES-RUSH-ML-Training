@@ -19,7 +19,9 @@ import requests
 import zipfile
 from skimage import exposure
 from sklearn.decomposition import PCA
-from tpot import TPOTClassifier
+import copy
+
+# from tpot import TPOTClassifier
 
 
 
@@ -1255,104 +1257,599 @@ def plot_accuracy_error_bars(
     plt.show()
 
 
+# CNN SECTION
+# =====================
+
+import torch
+import torch.nn as nn
+from torch.utils.data import Dataset
+from torchvision import transforms
+from PIL import Image
+from sklearn.metrics import confusion_matrix, ConfusionMatrixDisplay
 
 
+class UltrasoundDataset(Dataset):
 
-# TPOT Evaluation:
-# ==================
+    def __init__(self, image_paths, labels, transform=None):
+
+        self.image_paths = image_paths
+        self.labels = labels
+        self.transform = transform
 
 
-def run_tpot_once(
-    X_train,
-    y_train,
-    X_test,
-    y_test,
-    run_number=0
-):
+    def __len__(self):
 
-    print("Starting TPOT search...")
-    
-    tpot = TPOTClassifier(
-    search_space="linear",
-    cv=5,
-    max_time_mins=30,
-    max_eval_time_mins=5,
-    random_state=run_number,
-    verbose=2,
-    n_jobs=1
-)
-    
-    tpot.fit(
-        X_train,
-        y_train
-    )
+        return len(self.image_paths)
 
-    print("TPOT search finished")
 
-    predictions = tpot.predict(
-        X_test
-    )
+    def __getitem__(self, index):
 
-    accuracy = accuracy_score(
-        y_test,
-        predictions
-    )
+        image = Image.open(
+            self.image_paths[index]
+        ).convert("L")
 
-    return accuracy, tpot
+        label = self.labels[index]
 
-def evaluate_tpot(
-    X,
-    y,
-    num_runs=1
-):
+        if self.transform:
 
-    results = []
+            image = self.transform(image)
 
-    for run in range(num_runs):
+        return image, label
+        
 
-        print(f"\nStarting TPOT Run {run + 1} of {num_runs}")
+def get_busi_image_paths_and_labels(data_path):
 
-        X_train, X_test, y_train, y_test = train_test_split(
-            X,
-            y,
-            test_size=0.2,
-            stratify=y,
-            random_state=run
+    class_names = sorted([
+        folder_name
+        for folder_name in os.listdir(data_path)
+        if os.path.isdir(
+            os.path.join(
+                data_path,
+                folder_name
+            )
+        )
+    ])
+
+    image_paths = []
+    labels = []
+
+    for label, class_name in enumerate(class_names):
+
+        folder_path = os.path.join(
+            data_path,
+            class_name
         )
 
-        print("Data split complete")
-        print("Starting TPOT search...")
+        for file_name in os.listdir(folder_path):
 
-        try:
-            accuracy, tpot_model = run_tpot_once(
-                X_train,
-                y_train,
-                X_test,
-                y_test,
-                run_number=run
+            if "mask" in file_name.lower():
+                continue
+
+            if file_name.lower().endswith(
+                (".png", ".jpg", ".jpeg")
+            ):
+
+                image_path = os.path.join(
+                    folder_path,
+                    file_name
+                )
+
+                image_paths.append(
+                    image_path
+                )
+
+                labels.append(
+                    label
+                )
+
+    return image_paths, labels, class_names
+
+
+
+
+
+def get_cnn_transforms(image_size=128):
+
+    train_transform = transforms.Compose([
+        transforms.Resize((image_size, image_size)),
+        transforms.RandomHorizontalFlip(),
+        transforms.RandomRotation(10),
+        transforms.ToTensor(),
+        transforms.Normalize(
+            mean=[0.5],
+            std=[0.5]
+        )
+    ])
+
+    test_transform = transforms.Compose([
+        transforms.Resize((image_size, image_size)),
+        transforms.ToTensor(),
+        transforms.Normalize(
+            mean=[0.5],
+            std=[0.5]
+        )
+    ])
+
+    return train_transform, test_transform
+
+
+
+class SimpleCNN(nn.Module):
+
+    def __init__(self, num_classes=3, image_size=128):
+
+        super().__init__()
+
+        self.features = nn.Sequential(
+
+            nn.Conv2d(1, 16, kernel_size=3, padding=1),
+            nn.ReLU(),
+            nn.MaxPool2d(2),
+
+            nn.Conv2d(16, 32, kernel_size=3, padding=1),
+            nn.ReLU(),
+            nn.MaxPool2d(2),
+
+            nn.Conv2d(32, 64, kernel_size=3, padding=1),
+            nn.ReLU(),
+            nn.MaxPool2d(2)
+
+        )
+
+        final_size = image_size // 8
+
+        self.classifier = nn.Sequential(
+
+            nn.Flatten(),
+            nn.Linear(64 * final_size * final_size, 128),
+            nn.ReLU(),
+            nn.Dropout(0.4),
+            nn.Linear(128, num_classes)
+
+        )
+
+
+    def forward(self, x):
+
+        x = self.features(x)
+        x = self.classifier(x)
+
+        return x
+
+
+
+def train_one_epoch(
+    model,
+    train_loader,
+    loss_function,
+    optimizer,
+    device
+):
+
+    model.train()
+
+    total_loss = 0
+    correct = 0
+    total = 0
+
+    for images, labels in train_loader:
+
+        images = images.to(device)
+        labels = labels.to(device)
+
+        optimizer.zero_grad()
+
+        outputs = model(images)
+        loss = loss_function(outputs, labels)
+
+        loss.backward()
+        optimizer.step()
+
+        total_loss += loss.item()
+
+        predictions = torch.argmax(outputs, dim=1)
+
+        correct += (predictions == labels).sum().item()
+        total += labels.size(0)
+
+    average_loss = total_loss / len(train_loader)
+    accuracy = correct / total
+
+    return average_loss, accuracy
+
+
+
+def evaluate_model(
+    model,
+    test_loader,
+    loss_function,
+    device
+):
+
+    model.eval()
+
+    total_loss = 0
+    correct = 0
+    total = 0
+
+    true_labels = []
+    predicted_labels = []
+
+    with torch.no_grad():
+
+        for images, labels in test_loader:
+
+            images = images.to(device)
+            labels = labels.to(device)
+
+            outputs = model(images)
+            loss = loss_function(outputs, labels)
+
+            total_loss += loss.item()
+
+            predictions = torch.argmax(outputs, dim=1)
+
+            correct += (predictions == labels).sum().item()
+            total += labels.size(0)
+
+            true_labels.extend(labels.cpu().numpy())
+            predicted_labels.extend(predictions.cpu().numpy())
+
+    average_loss = total_loss / len(test_loader)
+    accuracy = correct / total
+
+    return average_loss, accuracy, true_labels, predicted_labels
+
+
+
+def train_cnn(
+    model,
+    train_loader,
+    test_loader,
+    device,
+    epochs=20,
+    learning_rate=0.001
+):
+
+    loss_function = nn.CrossEntropyLoss()
+
+    optimizer = torch.optim.Adam(
+        model.parameters(),
+        lr=learning_rate
+    )
+
+    history = []
+
+    for epoch in range(epochs):
+
+        train_loss, train_accuracy = train_one_epoch(
+            model,
+            train_loader,
+            loss_function,
+            optimizer,
+            device
+        )
+
+        test_loss, test_accuracy, true_labels, predicted_labels = evaluate_model(
+            model,
+            test_loader,
+            loss_function,
+            device
+        )
+
+        history.append({
+            "Epoch": epoch + 1,
+            "Train Loss": train_loss,
+            "Train Accuracy": train_accuracy,
+            "Test Loss": test_loss,
+            "Test Accuracy": test_accuracy
+        })
+
+        print(
+            f"Epoch {epoch + 1}/{epochs} | "
+            f"Train Accuracy: {train_accuracy:.4f} | "
+            f"Test Accuracy: {test_accuracy:.4f}"
+        )
+
+    history_df = pd.DataFrame(history)
+
+    return history_df, true_labels, predicted_labels
+
+
+
+def plot_cnn_accuracy(history_df):
+
+    plt.figure(figsize=(8, 5))
+
+    plt.plot(
+        history_df["Epoch"],
+        history_df["Train Accuracy"],
+        marker="o",
+        label="Train Accuracy"
+    )
+
+    plt.plot(
+        history_df["Epoch"],
+        history_df["Test Accuracy"],
+        marker="o",
+        label="Test Accuracy"
+    )
+
+    plt.title("CNN Accuracy vs Epoch")
+    plt.xlabel("Epoch")
+    plt.ylabel("Accuracy")
+    plt.legend()
+    plt.grid(True)
+
+    plt.show()
+
+
+
+def plot_cnn_confusion_matrix(
+    true_labels,
+    predicted_labels,
+    class_names=["benign", "malignant", "normal"]
+):
+
+    cm = confusion_matrix(
+        true_labels,
+        predicted_labels
+    )
+
+    display = ConfusionMatrixDisplay(
+        confusion_matrix=cm,
+        display_labels=class_names
+    )
+
+    fig, ax = plt.subplots(figsize=(7, 7))
+
+    display.plot(
+        ax=ax,
+        cmap="Blues",
+        values_format="d"
+    )
+
+    ax.set_title("CNN Confusion Matrix")
+
+    plt.show()
+
+
+
+## Experimental necessities:
+
+import random
+import torch
+
+
+def set_random_seed(seed=42):
+
+    random.seed(seed)
+
+    np.random.seed(seed)
+
+    torch.manual_seed(seed)
+
+    if torch.cuda.is_available():
+
+        torch.cuda.manual_seed(seed)
+
+        torch.cuda.manual_seed_all(seed)
+
+
+
+
+## Original image vs CNN Imgae
+
+def show_cnn_input_examples(
+    image_paths,
+    labels,
+    transform,
+    class_names=["benign", "malignant", "normal"]
+):
+
+    plt.figure(figsize=(10, 12))
+
+    for class_index, class_name in enumerate(class_names):
+
+        for i, label in enumerate(labels):
+
+            if label == class_index:
+
+                sample_image_path = image_paths[i]
+
+                break
+
+        original_image = Image.open(
+            sample_image_path
+        ).convert("L")
+
+        transformed_image = transform(
+            original_image
+        )
+
+        plt.subplot(
+            len(class_names),
+            2,
+            class_index * 2 + 1
+        )
+
+        plt.imshow(
+            original_image,
+            cmap="gray"
+        )
+
+        plt.title(
+            f"Original - {class_name}"
+        )
+
+        plt.axis("off")
+
+        plt.subplot(
+            len(class_names),
+            2,
+            class_index * 2 + 2
+        )
+
+        plt.imshow(
+            transformed_image.squeeze(),
+            cmap="gray"
+        )
+
+        plt.title(
+            f"CNN Input - {class_name}"
+        )
+
+        plt.axis("off")
+
+    plt.tight_layout()
+    plt.show()
+
+# EXPERIMENT B: CNN WITH VALIDATION AND EARLY STOPPING
+# =====================================================
+
+def train_cnn_with_validation_early_stopping(
+    model,
+    train_loader,
+    val_loader,
+    device,
+    epochs=30,
+    learning_rate=0.001,
+    patience=5
+):
+
+    loss_function = nn.CrossEntropyLoss()
+
+    optimizer = torch.optim.Adam(
+        model.parameters(),
+        lr=learning_rate
+    )
+
+    history = []
+
+    best_val_accuracy = 0
+    best_epoch = 0
+    patience_counter = 0
+    best_model_state = copy.deepcopy(
+        model.state_dict()
+    )
+
+    for epoch in range(epochs):
+
+        results, val_true, val_pred = run_cnn_epoch_pair(
+            model,
+            train_loader,
+            val_loader,
+            device,
+            loss_function,
+            optimizer,
+            eval_name="Validation"
+        )
+
+        results["Epoch"] = epoch + 1
+
+        history.append(results)
+
+        print(
+            f"Epoch {epoch + 1}/{epochs} | "
+            f"Train Accuracy: {results['Train Accuracy']:.4f} | "
+            f"Validation Accuracy: {results['Validation Accuracy']:.4f}"
+        )
+
+        if results["Validation Accuracy"] > best_val_accuracy:
+
+            best_val_accuracy = results["Validation Accuracy"]
+            best_epoch = epoch + 1
+            patience_counter = 0
+
+            best_model_state = copy.deepcopy(
+                model.state_dict()
             )
 
-            print(f"Finished TPOT Run {run + 1}")
-            print(f"Accuracy: {accuracy:.4f}")
+        else:
 
-            pipeline_text = str(tpot_model.fitted_pipeline_)
+            patience_counter += 1
 
-        except Exception as error:
-            print(f"TPOT Run {run + 1} failed")
-            print("Error:", error)
+        if patience_counter >= patience:
 
-            accuracy = np.nan
-            pipeline_text = "Failed"
+            print(
+                f"Early stopping at epoch {epoch + 1}. "
+                f"Best epoch was {best_epoch}."
+            )
 
-        results.append(
-            {
-                "Run": run + 1,
-                "Model": "TPOT",
-                "Accuracy": accuracy,
-                "Best Pipeline": pipeline_text
-            }
-        )
+            break
 
-    print("\nAll TPOT runs attempted")
+    model.load_state_dict(
+        best_model_state
+    )
 
-    return pd.DataFrame(results)
+    history_df = pd.DataFrame(history)
+
+    return history_df, best_epoch, best_val_accuracy
+
+
+# CNN TRAINING HELPER
+# =====================
+
+def run_cnn_epoch_pair(
+    model,
+    train_loader,
+    eval_loader,
+    device,
+    loss_function,
+    optimizer,
+    eval_name="Test"
+):
+
+    train_loss, train_accuracy = train_one_epoch(
+        model,
+        train_loader,
+        loss_function,
+        optimizer,
+        device
+    )
+
+    eval_loss, eval_accuracy, true_labels, predicted_labels = evaluate_model(
+        model,
+        eval_loader,
+        loss_function,
+        device
+    )
+
+    results = {
+        "Train Loss": train_loss,
+        "Train Accuracy": train_accuracy,
+        f"{eval_name} Loss": eval_loss,
+        f"{eval_name} Accuracy": eval_accuracy
+    }
+
+    return results, true_labels, predicted_labels
+
+
+# CNN VALIDATION ACCURACY PLOT
+# ==============================
+
+def plot_cnn_validation_accuracy(history_df):
+
+    plt.figure(figsize=(8, 5))
+
+    plt.plot(
+        history_df["Epoch"],
+        history_df["Train Accuracy"],
+        marker="o",
+        label="Train Accuracy"
+    )
+
+    plt.plot(
+        history_df["Epoch"],
+        history_df["Validation Accuracy"],
+        marker="o",
+        label="Validation Accuracy"
+    )
+
+    plt.title("CNN Accuracy vs Epoch")
+    plt.xlabel("Epoch")
+    plt.ylabel("Accuracy")
+    plt.legend()
+    plt.grid(True)
+
+    plt.show()
