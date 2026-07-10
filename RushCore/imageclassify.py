@@ -21,6 +21,7 @@ from skimage import exposure
 from sklearn.decomposition import PCA
 import copy
 
+
 # from tpot import TPOTClassifier
 
 
@@ -520,12 +521,12 @@ def create_all_preprocessing_comparison_table(
 
 ## 3D Bar Graph:
 ## ==============
-
 def plot_preprocessing_bar_graph(
     comparison_table,
     title="Mean Classification Accuracy Across Preprocessing Methods",
-    group_spacing=1.75
-
+    group_spacing=1.75,
+    save_path=None,
+    dpi=600
 ):
 
     graph_data = comparison_table.set_index("Model")
@@ -561,10 +562,11 @@ def plot_preprocessing_bar_graph(
     num_methods = len(mean_columns)
 
     bar_width = 0.22
-
     x_positions = np.arange(num_models) * group_spacing
 
-    plt.figure(figsize=(26, 11))
+    fig, ax = plt.subplots(
+        figsize=(26, 11)
+    )
 
     for method_index, method_name in enumerate(mean_columns):
 
@@ -573,7 +575,7 @@ def plot_preprocessing_bar_graph(
             + method_index * bar_width
         )
 
-        bars = plt.bar(
+        bars = ax.bar(
             bar_positions,
             graph_data[method_name],
             width=bar_width,
@@ -583,14 +585,14 @@ def plot_preprocessing_bar_graph(
             label=method_name
         )
 
-        plt.bar_label(
+        ax.bar_label(
             bars,
             fmt="%.1f",
             fontsize=13,
             padding=7
         )
 
-        plt.bar_label(
+        ax.bar_label(
             bars,
             labels=[method_name] * len(bars),
             rotation=90,
@@ -600,62 +602,76 @@ def plot_preprocessing_bar_graph(
             fontweight="bold"
         )
 
-    plt.title(
+    ax.set_title(
         title,
         fontsize=20,
         fontweight="bold",
-        x=0.50,
-        y=1.02
-    )
-    
-    plt.figtext(
-    0.45,
-    0.92,
-    "Bars show mean accuracy across 10 runs; error bars show ±1 standard deviation.",
-    ha="center",
-    fontsize=15
+        pad=25
     )
 
-    
-    plt.xlabel(
+    fig.text(
+        0.45,
+        0.92,
+        "Bars show mean accuracy across 10 runs; error bars show ±1 standard deviation.",
+        ha="center",
+        fontsize=15
+    )
+
+    ax.set_xlabel(
         "Model",
         fontsize=18,
         fontweight="bold",
         labelpad=20
     )
 
-    plt.ylabel(
+    ax.set_ylabel(
         "Mean Accuracy (%)",
         fontsize=18,
         fontweight="bold"
     )
 
-    plt.xticks(
-        x_positions + (num_methods - 1) * bar_width / 2,
+    ax.set_xticks(
+        x_positions + (num_methods - 1) * bar_width / 2
+    )
+
+    ax.set_xticklabels(
         graph_data.index,
         fontsize=15,
         fontweight="bold"
     )
 
-    plt.ylim(40, 85)
-
-    plt.legend(
-        title="Preprocessing Method",
-        title_fontsize=15,
-        fontsize=14,
-        bbox_to_anchor=(1.02, 1),
-        loc="upper left"
+    ax.set_ylim(
+        40,
+        85
     )
 
-    plt.grid(
+    ax.legend(
+        title="Preprocessing",
+        fontsize=13,
+        title_fontsize=15,
+        loc="upper left",
+        frameon=True
+    )
+
+    ax.grid(
         axis="y",
         linestyle="--",
         alpha=0.3
     )
 
-    plt.tight_layout()
+    fig.tight_layout()
+
+    if save_path is not None:
+
+        fig.savefig(
+            save_path,
+            dpi=dpi,
+            
+        )
+
     plt.show()
 
+   
     
 ## Modular function for graphing other preprocessings
 
@@ -1176,19 +1192,22 @@ def summarize_results(results_df):
 
     return summary_df
     
-# Accuracy Bar Graph with MIN/MAX
-# ================================
-    
+
+# ============================================================
+# PLOT ACCURACY WITH MIN/MAX ERROR BARS
+# ============================================================
+
 def plot_accuracy_error_bars(
     summary_df,
-    title="Average Accuracy with Min/Max Error Bars"
+    title="Average Accuracy with Min/Max Error Bars",
+    figure_size=(7, 8),
 ):
     model_order = [
         "KNN",
         "SVM",
         "Random Forest",
         "Logistic Regression",
-        "Neural Network"
+        "Neural Network",
     ]
 
     summary_df = summary_df.copy()
@@ -1197,7 +1216,7 @@ def plot_accuracy_error_bars(
     summary_df["Model"] = pd.Categorical(
         summary_df["Model"],
         categories=model_order,
-        ordered=True
+        ordered=True,
     )
 
     summary_df = summary_df.sort_values("Model")
@@ -1212,19 +1231,22 @@ def plot_accuracy_error_bars(
         - summary_df["Mean(%)"]
     )
 
-    errors = [
-        lower_error,
-        upper_error
-    ]
+    errors = [lower_error, upper_error]
 
-    plt.figure(figsize=(9, 6))
+    fig, ax = plt.subplots(figsize=figure_size)
 
-    plt.bar(
+    ax.bar(
         summary_df["Model"].astype(str),
         summary_df["Mean(%)"],
         yerr=errors,
         capsize=8,
-        color="pink"
+        color="pink",
+        edgecolor="black",
+        linewidth=1.2,
+        error_kw={
+            "elinewidth": 2,
+            "capthick": 2,
+        },
     )
 
     for i in range(len(summary_df)):
@@ -1232,624 +1254,434 @@ def plot_accuracy_error_bars(
         min_val = summary_df["Min(%)"].iloc[i]
         max_val = summary_df["Max(%)"].iloc[i]
 
-        plt.text(
+        ax.text(
             i,
-            max_val + 2.0,
+            max_val + 0.8,
             f"max={max_val:.2f}",
             ha="center",
-            fontsize=8
+            va="bottom",
+            fontsize=8,
         )
 
-        plt.text(
+        ax.text(
             i,
-            min_val - 3.0,
+            min_val - 1.0,
             f"min={min_val:.2f}",
             ha="center",
-            fontsize=8
+            va="top",
+            fontsize=8,
         )
 
-    plt.title(title)    
-    plt.xlabel("Model")
-    plt.ylabel("Accuracy (%)")
-    plt.ylim(20, 100)
-    plt.xticks(rotation=45)
+    ax.set_title(
+        title,
+        fontsize=16,
+        pad=35,
+    )
+
+    ax.set_xlabel(
+        "Model",
+        fontsize=12,
+    )
+
+    ax.set_ylabel(
+        "Accuracy (%)",
+        fontsize=12,
+    )
+
+    ax.set_ylim(30, 70)
+
+    ax.tick_params(
+        axis="x",
+        labelrotation=45,
+    )
+
+    fig.tight_layout()
 
     plt.show()
 
 
-# CNN SECTION
-# =====================
-
-import torch
-import torch.nn as nn
-from torch.utils.data import Dataset
-from torchvision import transforms
-from PIL import Image
-from sklearn.metrics import confusion_matrix, ConfusionMatrixDisplay
-
-
-class UltrasoundDataset(Dataset):
-
-    def __init__(self, image_paths, labels, transform=None):
-
-        self.image_paths = image_paths
-        self.labels = labels
-        self.transform = transform
-
-
-    def __len__(self):
-
-        return len(self.image_paths)
-
-
-    def __getitem__(self, index):
-
-        image = Image.open(
-            self.image_paths[index]
-        ).convert("L")
-
-        label = self.labels[index]
-
-        if self.transform:
-
-            image = self.transform(image)
-
-        return image, label
-        
-
-def get_busi_image_paths_and_labels(data_path):
-
-    class_names = sorted([
-        folder_name
-        for folder_name in os.listdir(data_path)
-        if os.path.isdir(
-            os.path.join(
-                data_path,
-                folder_name
-            )
-        )
-    ])
-
-    image_paths = []
-    labels = []
-
-    for label, class_name in enumerate(class_names):
-
-        folder_path = os.path.join(
-            data_path,
-            class_name
-        )
-
-        for file_name in os.listdir(folder_path):
-
-            if "mask" in file_name.lower():
-                continue
-
-            if file_name.lower().endswith(
-                (".png", ".jpg", ".jpeg")
-            ):
-
-                image_path = os.path.join(
-                    folder_path,
-                    file_name
-                )
-
-                image_paths.append(
-                    image_path
-                )
-
-                labels.append(
-                    label
-                )
-
-    return image_paths, labels, class_names
 
 
 
 
 
-def get_cnn_transforms(image_size=128):
-
-    train_transform = transforms.Compose([
-        transforms.Resize((image_size, image_size)),
-        transforms.RandomHorizontalFlip(),
-        transforms.RandomRotation(10),
-        transforms.ToTensor(),
-        transforms.Normalize(
-            mean=[0.5],
-            std=[0.5]
-        )
-    ])
-
-    test_transform = transforms.Compose([
-        transforms.Resize((image_size, image_size)),
-        transforms.ToTensor(),
-        transforms.Normalize(
-            mean=[0.5],
-            std=[0.5]
-        )
-    ])
-
-    return train_transform, test_transform
 
 
+# ============================================================
+# RUSH FRAME DATASET LOADER
+# ============================================================
 
-class SimpleCNN(nn.Module):
+from pathlib import Path
 
-    def __init__(self, num_classes=3, image_size=128):
-
-        super().__init__()
-
-        self.features = nn.Sequential(
-
-            nn.Conv2d(1, 16, kernel_size=3, padding=1),
-            nn.ReLU(),
-            nn.MaxPool2d(2),
-
-            nn.Conv2d(16, 32, kernel_size=3, padding=1),
-            nn.ReLU(),
-            nn.MaxPool2d(2),
-
-            nn.Conv2d(32, 64, kernel_size=3, padding=1),
-            nn.ReLU(),
-            nn.MaxPool2d(2)
-
-        )
-
-        final_size = image_size // 8
-
-        self.classifier = nn.Sequential(
-
-            nn.Flatten(),
-            nn.Linear(64 * final_size * final_size, 128),
-            nn.ReLU(),
-            nn.Dropout(0.4),
-            nn.Linear(128, num_classes)
-
-        )
+import cv2
+import numpy as np
+import pandas as pd
 
 
-    def forward(self, x):
+def read_rush_labels(labels_path):
+    labels_path = Path(labels_path)
 
-        x = self.features(x)
-        x = self.classifier(x)
+    if not labels_path.exists():
+        raise FileNotFoundError(f"Labels file not found: {labels_path}")
 
-        return x
+    return pd.read_csv(labels_path)
 
 
+def keep_checkpoint_frames(labels_df, background_label="No_Checkpoint"):
+    labels_df = labels_df.copy()
+    labels_df = labels_df[labels_df["label"] != background_label]
+    labels_df = labels_df.dropna(subset=["label", "image_path"])
+    labels_df = labels_df.reset_index(drop=True)
 
-def train_one_epoch(
-    model,
-    train_loader,
-    loss_function,
-    optimizer,
-    device
+    return labels_df
+
+
+def load_grayscale_image(image_path, image_size=(64, 64)):
+    image = cv2.imread(str(image_path), cv2.IMREAD_GRAYSCALE)
+
+    if image is None:
+        raise ValueError(f"Could not read image: {image_path}")
+
+    image = cv2.resize(image, image_size)
+    return image
+
+
+def image_to_feature_vector(image):
+    return image.flatten()
+
+
+def build_image_path(frames_root, relative_image_path):
+    return Path(frames_root) / relative_image_path
+
+
+def load_rush_frame_dataset(
+    labels_path,
+    frames_root,
+    image_size=(64, 64),
+    background_label="No_Checkpoint",
 ):
+    labels_df = read_rush_labels(labels_path)
+    labels_df = keep_checkpoint_frames(labels_df, background_label)
 
-    model.train()
+    X = []
+    y = []
 
-    total_loss = 0
-    correct = 0
-    total = 0
+    for _, row in labels_df.iterrows():
+        image_path = build_image_path(frames_root, row["image_path"])
+        image = load_grayscale_image(image_path, image_size)
+        features = image_to_feature_vector(image)
 
-    for images, labels in train_loader:
+        X.append(features)
+        y.append(row["label"])
 
-        images = images.to(device)
-        labels = labels.to(device)
+    X = np.array(X)
+    y = np.array(y)
 
-        optimizer.zero_grad()
+    return X, y
 
-        outputs = model(images)
-        loss = loss_function(outputs, labels)
 
-        loss.backward()
-        optimizer.step()
+def load_rush_labels(labels_path, background_label="No_Checkpoint"):
+    labels_df = read_rush_labels(labels_path)
+    labels_df = keep_checkpoint_frames(labels_df, background_label)
 
-        total_loss += loss.item()
-
-        predictions = torch.argmax(outputs, dim=1)
-
-        correct += (predictions == labels).sum().item()
-        total += labels.size(0)
-
-    average_loss = total_loss / len(train_loader)
-    accuracy = correct / total
-
-    return average_loss, accuracy
+    return labels_df
 
 
 
-def evaluate_model(
-    model,
-    test_loader,
-    loss_function,
-    device
+
+
+
+# ============================================================
+# TIME-BASED SPLIT FOR RUSH FRAMES
+# ============================================================
+
+from sklearn.base import clone
+
+
+def create_time_based_split_from_labels(
+    labels_df,
+    train_fraction=0.8,
 ):
+    train_indices = []
+    test_indices = []
 
-    model.eval()
+    labels_df = labels_df.copy()
+    labels_df = labels_df.sort_values(["label", "timestamp_seconds"])
 
-    total_loss = 0
-    correct = 0
-    total = 0
+    for label in labels_df["label"].unique():
+        label_df = labels_df[labels_df["label"] == label]
 
-    true_labels = []
-    predicted_labels = []
+        split_point = int(len(label_df) * train_fraction)
 
-    with torch.no_grad():
+        train_indices.extend(label_df.index[:split_point])
+        test_indices.extend(label_df.index[split_point:])
 
-        for images, labels in test_loader:
-
-            images = images.to(device)
-            labels = labels.to(device)
-
-            outputs = model(images)
-            loss = loss_function(outputs, labels)
-
-            total_loss += loss.item()
-
-            predictions = torch.argmax(outputs, dim=1)
-
-            correct += (predictions == labels).sum().item()
-            total += labels.size(0)
-
-            true_labels.extend(labels.cpu().numpy())
-            predicted_labels.extend(predictions.cpu().numpy())
-
-    average_loss = total_loss / len(test_loader)
-    accuracy = correct / total
-
-    return average_loss, accuracy, true_labels, predicted_labels
+    return train_indices, test_indices
 
 
-
-def train_cnn(
-    model,
-    train_loader,
-    test_loader,
-    device,
-    epochs=20,
-    learning_rate=0.001
+def run_time_split_experiments(
+    X,
+    y,
+    labels_df,
+    models,
+    train_fraction=0.8,
 ):
-
-    loss_function = nn.CrossEntropyLoss()
-
-    optimizer = torch.optim.Adam(
-        model.parameters(),
-        lr=learning_rate
+    train_indices, test_indices = create_time_based_split_from_labels(
+        labels_df=labels_df,
+        train_fraction=train_fraction,
     )
 
-    history = []
+    X_train = X[train_indices]
+    X_test = X[test_indices]
+    y_train = y[train_indices]
+    y_test = y[test_indices]
 
-    for epoch in range(epochs):
+    results = []
 
-        train_loss, train_accuracy = train_one_epoch(
-            model,
-            train_loader,
-            loss_function,
-            optimizer,
-            device
+    for model_name, model in models:
+        print(f"Training {model_name}")
+
+        model_copy = clone(model)
+
+        accuracy = train_and_test_model(
+            model_copy,
+            X_train,
+            X_test,
+            y_train,
+            y_test,
         )
 
-        test_loss, test_accuracy, true_labels, predicted_labels = evaluate_model(
-            model,
-            test_loader,
-            loss_function,
-            device
-        )
-
-        history.append({
-            "Epoch": epoch + 1,
-            "Train Loss": train_loss,
-            "Train Accuracy": train_accuracy,
-            "Test Loss": test_loss,
-            "Test Accuracy": test_accuracy
+        results.append({
+            "Run": 1,
+            "Model": model_name,
+            "Accuracy": accuracy,
         })
 
-        print(
-            f"Epoch {epoch + 1}/{epochs} | "
-            f"Train Accuracy: {train_accuracy:.4f} | "
-            f"Test Accuracy: {test_accuracy:.4f}"
+    return pd.DataFrame(results)
+
+
+
+
+
+# ============================================================
+# TIME-BASED SPLIT CONFUSION MATRICES
+# ============================================================
+
+from sklearn.base import clone
+
+
+def plot_time_split_confusion_matrices(
+    X,
+    y,
+    labels_df,
+    models,
+    train_fraction=0.8,
+):
+    train_indices, test_indices = create_time_based_split_from_labels(
+        labels_df=labels_df,
+        train_fraction=train_fraction,
+    )
+
+    X_train = X[train_indices]
+    X_test = X[test_indices]
+
+    y_train = y[train_indices]
+    y_test = y[test_indices]
+
+    for model_name, model in models:
+
+        model_copy = clone(model)
+
+        model_copy.fit(
+            X_train,
+            y_train,
         )
 
-    history_df = pd.DataFrame(history)
+        predictions = model_copy.predict(
+            X_test,
+        )
 
-    return history_df, true_labels, predicted_labels
+        cm = confusion_matrix(
+            y_test,
+            predictions,
+        )
+
+        fig, ax = plt.subplots(
+            figsize=(8, 8),
+        )
+
+        display = ConfusionMatrixDisplay(
+            confusion_matrix=cm,
+        )
+
+        display.plot(
+            ax=ax,
+            cmap="viridis",
+            values_format="d",
+        )
+
+        ax.set_title(
+            f"Time-Based Confusion Matrix - {model_name}",
+            fontsize=14,
+        )
+
+        ax.set_xlabel("Predicted Label")
+        ax.set_ylabel("True Label")
+
+        plt.tight_layout()
+        plt.show()
 
 
 
-def plot_cnn_accuracy(history_df):
 
-    plt.figure(figsize=(8, 5))
+# ============================================================
+# COMPARE TWO SUMMARY RESULTS
+# ============================================================
 
-    plt.plot(
-        history_df["Epoch"],
-        history_df["Train Accuracy"],
-        marker="o",
-        label="Train Accuracy"
-    )
-
-    plt.plot(
-        history_df["Epoch"],
-        history_df["Test Accuracy"],
-        marker="o",
-        label="Test Accuracy"
-    )
-
-    plt.title("CNN Accuracy vs Epoch")
-    plt.xlabel("Epoch")
-    plt.ylabel("Accuracy")
-    plt.legend()
-    plt.grid(True)
-
-    plt.show()
-
-
-
-def plot_cnn_confusion_matrix(
-    true_labels,
-    predicted_labels,
-    class_names=["benign", "malignant", "normal"]
+def prepare_comparison_summary(
+    baseline_summary_df,
+    comparison_summary_df,
+    model_order=None,
 ):
+    if model_order is None:
+        model_order = [
+            "KNN",
+            "SVM",
+            "Random Forest",
+            "Logistic Regression",
+            "Neural Network",
+        ]
 
-    cm = confusion_matrix(
-        true_labels,
-        predicted_labels
+    baseline_df = baseline_summary_df.copy()
+    comparison_df = comparison_summary_df.copy()
+
+    baseline_df = baseline_df.set_index("Model").loc[model_order].reset_index()
+    comparison_df = comparison_df.set_index("Model").loc[model_order].reset_index()
+
+    return baseline_df, comparison_df, model_order
+
+
+def calculate_min_max_errors(summary_df):
+    lower_error = summary_df["Mean(%)"] - summary_df["Min(%)"]
+    upper_error = summary_df["Max(%)"] - summary_df["Mean(%)"]
+
+    return [lower_error, upper_error]
+
+
+def add_bar_labels_inside(
+    ax,
+    x_positions,
+    values,
+    experiment_label,
+    text_color,
+):
+    for x_position, value in zip(x_positions, values):
+
+        ax.text(
+            x_position,
+            value * 0.55,
+            f"{experiment_label}\n{value:.1f}%",
+            ha="center",
+            va="center",
+            rotation=90,
+            fontsize=12,
+            fontweight="bold",
+            color=text_color,
+        )
+
+def save_plot_if_needed(
+    fig,
+    save_path=None,
+    dpi=300,
+):
+    if save_path is None:
+        return
+
+    save_path = Path(save_path)
+    save_path.parent.mkdir(parents=True, exist_ok=True)
+
+    fig.savefig(
+        save_path,
+        dpi=dpi,
+        bbox_inches="tight",
     )
 
-    display = ConfusionMatrixDisplay(
-        confusion_matrix=cm,
-        display_labels=class_names
+    print(f"Figure saved to: {save_path}")
+
+
+def plot_summary_comparison(
+    baseline_summary_df,
+    comparison_summary_df,
+    baseline_name="Random Split",
+    comparison_name="Time-Based Split",
+    title="Random Split vs Time-Based Split",
+    baseline_color="#C2185B",
+    comparison_color="#FFB6C1",
+    figure_size=(10, 7),
+    y_limits=(0, 110),
+    save_path=None,
+):
+    baseline_df, comparison_df, model_order = prepare_comparison_summary(
+        baseline_summary_df=baseline_summary_df,
+        comparison_summary_df=comparison_summary_df,
     )
 
-    fig, ax = plt.subplots(figsize=(7, 7))
+    baseline_errors = calculate_min_max_errors(baseline_df)
 
-    display.plot(
+    x_positions = np.arange(len(model_order))
+    bar_width = 0.35
+
+    fig, ax = plt.subplots(figsize=figure_size)
+
+    ax.bar(
+        x_positions - bar_width / 2,
+        baseline_df["Mean(%)"],
+        width=bar_width,
+        yerr=baseline_errors,
+        capsize=8,
+        color=baseline_color,
+        label=baseline_name,
+    )
+
+    ax.bar(
+        x_positions + bar_width / 2,
+        comparison_df["Mean(%)"],
+        width=bar_width,
+        color=comparison_color,
+        label=comparison_name,
+    )
+
+    add_bar_labels_inside(
         ax=ax,
-        cmap="Blues",
-        values_format="d"
+        x_positions=x_positions - bar_width / 2,
+        values=baseline_df["Mean(%)"],
+        experiment_label="Random",
+        text_color="white",
     )
 
-    ax.set_title("CNN Confusion Matrix")
-
-    plt.show()
-
-
-
-## Experimental necessities:
-
-import random
-import torch
-
-
-def set_random_seed(seed=42):
-
-    random.seed(seed)
-
-    np.random.seed(seed)
-
-    torch.manual_seed(seed)
-
-    if torch.cuda.is_available():
-
-        torch.cuda.manual_seed(seed)
-
-        torch.cuda.manual_seed_all(seed)
-
-
-
-
-## Original image vs CNN Imgae
-
-def show_cnn_input_examples(
-    image_paths,
-    labels,
-    transform,
-    class_names=["benign", "malignant", "normal"]
-):
-
-    plt.figure(figsize=(10, 12))
-
-    for class_index, class_name in enumerate(class_names):
-
-        for i, label in enumerate(labels):
-
-            if label == class_index:
-
-                sample_image_path = image_paths[i]
-
-                break
-
-        original_image = Image.open(
-            sample_image_path
-        ).convert("L")
-
-        transformed_image = transform(
-            original_image
-        )
-
-        plt.subplot(
-            len(class_names),
-            2,
-            class_index * 2 + 1
-        )
-
-        plt.imshow(
-            original_image,
-            cmap="gray"
-        )
-
-        plt.title(
-            f"Original - {class_name}"
-        )
-
-        plt.axis("off")
-
-        plt.subplot(
-            len(class_names),
-            2,
-            class_index * 2 + 2
-        )
-
-        plt.imshow(
-            transformed_image.squeeze(),
-            cmap="gray"
-        )
-
-        plt.title(
-            f"CNN Input - {class_name}"
-        )
-
-        plt.axis("off")
-
-    plt.tight_layout()
-    plt.show()
-
-# EXPERIMENT B: CNN WITH VALIDATION AND EARLY STOPPING
-# =====================================================
-
-def train_cnn_with_validation_early_stopping(
-    model,
-    train_loader,
-    val_loader,
-    device,
-    epochs=30,
-    learning_rate=0.001,
-    patience=5
-):
-
-    loss_function = nn.CrossEntropyLoss()
-
-    optimizer = torch.optim.Adam(
-        model.parameters(),
-        lr=learning_rate
+    add_bar_labels_inside(
+        ax=ax,
+        x_positions=x_positions + bar_width / 2,
+        values=comparison_df["Mean(%)"],
+        experiment_label="Time",
+        text_color="black",
     )
 
-    history = []
+    ax.set_title(title, fontsize=18, pad=20)
+    ax.set_xlabel("Model", fontsize=13)
+    ax.set_ylabel("Accuracy (%)", fontsize=13)
+    ax.set_ylim(y_limits)
 
-    best_val_accuracy = 0
-    best_epoch = 0
-    patience_counter = 0
-    best_model_state = copy.deepcopy(
-        model.state_dict()
+    ax.set_xticks(x_positions)
+    ax.set_xticklabels(model_order, rotation=45, fontsize=11)
+
+    ax.legend(fontsize=11)
+
+    fig.tight_layout()
+
+    save_plot_if_needed(
+        fig=fig,
+        save_path=save_path,
     )
-
-    for epoch in range(epochs):
-
-        results, val_true, val_pred = run_cnn_epoch_pair(
-            model,
-            train_loader,
-            val_loader,
-            device,
-            loss_function,
-            optimizer,
-            eval_name="Validation"
-        )
-
-        results["Epoch"] = epoch + 1
-
-        history.append(results)
-
-        print(
-            f"Epoch {epoch + 1}/{epochs} | "
-            f"Train Accuracy: {results['Train Accuracy']:.4f} | "
-            f"Validation Accuracy: {results['Validation Accuracy']:.4f}"
-        )
-
-        if results["Validation Accuracy"] > best_val_accuracy:
-
-            best_val_accuracy = results["Validation Accuracy"]
-            best_epoch = epoch + 1
-            patience_counter = 0
-
-            best_model_state = copy.deepcopy(
-                model.state_dict()
-            )
-
-        else:
-
-            patience_counter += 1
-
-        if patience_counter >= patience:
-
-            print(
-                f"Early stopping at epoch {epoch + 1}. "
-                f"Best epoch was {best_epoch}."
-            )
-
-            break
-
-    model.load_state_dict(
-        best_model_state
-    )
-
-    history_df = pd.DataFrame(history)
-
-    return history_df, best_epoch, best_val_accuracy
-
-
-# CNN TRAINING HELPER
-# =====================
-
-def run_cnn_epoch_pair(
-    model,
-    train_loader,
-    eval_loader,
-    device,
-    loss_function,
-    optimizer,
-    eval_name="Test"
-):
-
-    train_loss, train_accuracy = train_one_epoch(
-        model,
-        train_loader,
-        loss_function,
-        optimizer,
-        device
-    )
-
-    eval_loss, eval_accuracy, true_labels, predicted_labels = evaluate_model(
-        model,
-        eval_loader,
-        loss_function,
-        device
-    )
-
-    results = {
-        "Train Loss": train_loss,
-        "Train Accuracy": train_accuracy,
-        f"{eval_name} Loss": eval_loss,
-        f"{eval_name} Accuracy": eval_accuracy
-    }
-
-    return results, true_labels, predicted_labels
-
-
-# CNN VALIDATION ACCURACY PLOT
-# ==============================
-
-def plot_cnn_validation_accuracy(history_df):
-
-    plt.figure(figsize=(8, 5))
-
-    plt.plot(
-        history_df["Epoch"],
-        history_df["Train Accuracy"],
-        marker="o",
-        label="Train Accuracy"
-    )
-
-    plt.plot(
-        history_df["Epoch"],
-        history_df["Validation Accuracy"],
-        marker="o",
-        label="Validation Accuracy"
-    )
-
-    plt.title("CNN Accuracy vs Epoch")
-    plt.xlabel("Epoch")
-    plt.ylabel("Accuracy")
-    plt.legend()
-    plt.grid(True)
 
     plt.show()

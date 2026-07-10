@@ -1,19 +1,24 @@
-# Python
-__pycache__/
-*.pyc
+# Datasets
+BUSI_dataset/
+RUSH_dataset/
 
-# Jupyter
+# Virtual environments
+tpot_env/
+venv/
+.env/
+
+# Generated outputs
+outputs/
+
+# Jupyter temporary files
 .ipynb_checkpoints/
 
-# Data
-Dataset_BUSI/
-Dataset_BUSI.zip
-data/
-datasets/
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
 
-# Logs
-*.log
-
-# OS
+# OS files
 .DS_Store
 Thumbs.db
