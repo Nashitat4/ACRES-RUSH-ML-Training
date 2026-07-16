@@ -1,0 +1,26 @@
+#!/bin/bash
+
+#SBATCH --job-name=tpot_60h_5min
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=4
+#SBATCH --mem=32G
+#SBATCH --time=2-13:00:00
+
+#SBATCH --output=outputs/tpot_60h_5min/slurm_%j.out
+#SBATCH --error=outputs/tpot_60h_5min/slurm_%j.err
+
+PROJECT_ROOT=/mnt/ffs24/home/ahsannas/ACRES-RUSH-ML-Training
+
+cd "$PROJECT_ROOT" || exit 1
+
+mkdir -p outputs/tpot_60h_5min
+
+source tpot_env/bin/activate
+
+python TPOT_Experiments/run_tpot_experiment.py \
+    --experiment-name tpot_60h_5min \
+    --search-minutes 3600 \
+    --max-eval-minutes 5 \
+    --cv 3 \
+    --search-space linear-light
