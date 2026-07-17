@@ -1,10 +1,32 @@
 
-# CNN SECTION
-# =====================
+"""Reusable CNN tools for BUSI ultrasound image experiments.
 
-import os
+The notebook should prepare the training, testing, and validation splits and
+DataLoaders, then call the functions in this file. In this project, the test
+set is checked during model development and the validation set is kept
+untouched for one final evaluation. Default values document the settings used
+in the original experiments, but every important setting can be changed by
+passing an argument from the notebook.
+
+Main sections
+-------------
+1. Reproducibility and experiment settings
+2. BUSI dataset loading
+3. Image preprocessing and augmentation
+4. CNN model
+5. Training and evaluation
+6. Experiment helpers
+7. Results and plots
+"""
+
+# ============================================================
+# 1. IMPORTS
+# ============================================================
+
 import copy
 import random
+import zipfile
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -12,14 +34,269 @@ import matplotlib.pyplot as plt
 
 import torch
 import torch.nn as nn
+import cv2
+import requests
 
-from torch.utils.data import Dataset
+from torch.utils.data import Dataset, DataLoader
 from torchvision import transforms
 from PIL import Image
 
 from sklearn.metrics import confusion_matrix, ConfusionMatrixDisplay
+from sklearn.model_selection import train_test_split
+
+
+# ============================================================
+# 2. DEFAULT EXPERIMENT SETTINGS
+# ============================================================
+
+# These values match the original notebook experiments.
+DEFAULT_SEED = 42                 # Makes repeated runs more consistent.
+DEFAULT_IMAGE_SIZE = 128          # Resizes every image to 128 x 128 pixels.
+DEFAULT_NUM_CLASSES = 3           # BUSI classes: benign, malignant, normal.
+DEFAULT_LEARNING_RATE = 0.001     # Adam optimizer step size.
+DEFAULT_BASELINE_EPOCHS = 20      # Maximum epochs for the baseline CNN.
+DEFAULT_EARLY_STOP_EPOCHS = 50    # Maximum epochs used in early-stopping experiments.
+DEFAULT_PATIENCE = 7              # Stops after 7 epochs without test improvement.
+DEFAULT_DROPOUT = 0.4             # Drops 40% of classifier features in training.
+DEFAULT_ROTATION = 10             # Baseline random rotation in degrees.
+DEFAULT_STRONG_ROTATION = 15      # Strong augmentation rotation in degrees.
+DEFAULT_SPECKLE_LEVEL = 0.08      # Strength of simulated ultrasound noise.
+DEFAULT_SALT_PEPPER_AMOUNT = 0.02 # Fraction of pixels changed to black or white.
+DEFAULT_CLAHE_CLIP_LIMIT = 2.0    # Limits local contrast amplification.
+DEFAULT_CLAHE_GRID_SIZE = (8, 8)  # Uses an 8 x 8 grid for local contrast.
+
+# Image normalization settings
+DEFAULT_NORMALIZE_MEAN = (0.5,)   # Centers grayscale pixel values around zero.
+DEFAULT_NORMALIZE_STD = (0.5,)    # Scales normalized values to about -1 to 1.
+
+# Strong augmentation settings
+DEFAULT_FLIP_PROBABILITY = 0.5    # Flips half of training images horizontally.
+DEFAULT_TRANSLATE = (0.05, 0.05)  # Moves images by up to 5% horizontally/vertically.
+DEFAULT_SCALE = (0.95, 1.05)      # Randomly zooms between 95% and 105%.
+
+# SimpleCNN architecture settings
+DEFAULT_INPUT_CHANNELS = 1        # Grayscale images contain one input channel.
+DEFAULT_CONV_CHANNELS = (16, 32, 64)  # Feature maps created by the three CNN layers.
+DEFAULT_KERNEL_SIZE = 3           # Each convolution uses a 3 x 3 filter.
+DEFAULT_CONV_PADDING = 1          # Keeps width and height unchanged after convolution.
+DEFAULT_POOL_SIZE = 2             # Each pool layer halves width and height.
+DEFAULT_HIDDEN_UNITS = 128        # Neurons in the fully connected hidden layer.
+
+# Standard plot settings
+DEFAULT_ACCURACY_FIGSIZE = (8, 5) # Size of accuracy-history figures in inches.
+DEFAULT_CM_FIGSIZE = (7, 7)       # Square confusion-matrix figure size in inches.
+DEFAULT_PREVIEW_FIGSIZE = (10, 12) # Size of the image-preview figure in inches.
+DEFAULT_CM_COLOR = "Blues"        # Blue confusion-matrix color scale.
+DEFAULT_IMAGE_COLOR = "gray"      # Displays ultrasound images in grayscale.
+
+# Poster comparison graph settings. These preserve the original appearance.
+DEFAULT_RESULTS_FIGSIZE = (7, 4.5) # Poster comparison figure size in inches.
+DEFAULT_RESULTS_COLORS = ("#FF6A00", "#FFEA00") # Orange and bright yellow bars.
+DEFAULT_BAR_WIDTH = 0.70           # Width of grouped comparison bars.
+DEFAULT_RESULTS_DPI = 600          # High-resolution saved poster image.
+DEFAULT_RESULTS_Y_LIMIT = (0, 117) # Extra top space for labels above the bars.
+
+BUSI_CLASS_NAMES = ("benign", "malignant", "normal")
+IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg"}
+
+# BUSI is stored in the project folder, beside RushCore and notebooks.
+RUSHCORE_FOLDER = Path(__file__).resolve().parent
+PROJECT_FOLDER = RUSHCORE_FOLDER.parent
+BUSI_FOLDER = PROJECT_FOLDER / "BUSI_dataset"
+BUSI_DATA_PATH = BUSI_FOLDER / "Dataset_BUSI_with_GT"
+BUSI_ZIP_PATH = BUSI_FOLDER / "Dataset_BUSI.zip"
+BUSI_DOWNLOAD_URL = "https://scholar.cu.edu.eg/BUSI_dataset.zip"
+
+
+def get_default_cnn_settings():
+    """Return the main default settings as a notebook-friendly dictionary."""
+
+    return {
+        "seed": DEFAULT_SEED,
+        "image_size": DEFAULT_IMAGE_SIZE,
+        "num_classes": DEFAULT_NUM_CLASSES,
+        "learning_rate": DEFAULT_LEARNING_RATE,
+        "baseline_epochs": DEFAULT_BASELINE_EPOCHS,
+        "early_stop_epochs": DEFAULT_EARLY_STOP_EPOCHS,
+        "patience": DEFAULT_PATIENCE,
+        "dropout": DEFAULT_DROPOUT,
+        "baseline_rotation": DEFAULT_ROTATION,
+        "strong_rotation": DEFAULT_STRONG_ROTATION,
+        "speckle_noise_level": DEFAULT_SPECKLE_LEVEL,
+        "salt_pepper_amount": DEFAULT_SALT_PEPPER_AMOUNT,
+        "clahe_clip_limit": DEFAULT_CLAHE_CLIP_LIMIT,
+        "clahe_grid_size": DEFAULT_CLAHE_GRID_SIZE,
+        "normalize_mean": DEFAULT_NORMALIZE_MEAN,
+        "normalize_std": DEFAULT_NORMALIZE_STD,
+        "horizontal_flip_probability": DEFAULT_FLIP_PROBABILITY,
+        "translation_range": DEFAULT_TRANSLATE,
+        "scale_range": DEFAULT_SCALE,
+        "input_channels": DEFAULT_INPUT_CHANNELS,
+        "convolution_channels": DEFAULT_CONV_CHANNELS,
+        "kernel_size": DEFAULT_KERNEL_SIZE,
+        "convolution_padding": DEFAULT_CONV_PADDING,
+        "pool_size": DEFAULT_POOL_SIZE,
+        "hidden_units": DEFAULT_HIDDEN_UNITS,
+        "accuracy_figure_size": DEFAULT_ACCURACY_FIGSIZE,
+        "confusion_matrix_figure_size": DEFAULT_CM_FIGSIZE,
+        "preview_figure_size": DEFAULT_PREVIEW_FIGSIZE,
+        "confusion_matrix_color": DEFAULT_CM_COLOR,
+        "image_color": DEFAULT_IMAGE_COLOR,
+        "results_figure_size": DEFAULT_RESULTS_FIGSIZE,
+        "results_colors": DEFAULT_RESULTS_COLORS,
+        "results_bar_width": DEFAULT_BAR_WIDTH,
+        "results_dpi": DEFAULT_RESULTS_DPI,
+        "results_y_limit": DEFAULT_RESULTS_Y_LIMIT,
+        "busi_download_url": BUSI_DOWNLOAD_URL,
+        "busi_data_path": str(BUSI_DATA_PATH),
+    }
+
+
+# ============================================================
+# 3. BUSI DATASET LOADING
+# ============================================================
+
+def get_busi_data_path(data_path=None):
+    """Return a valid BUSI folder containing all three class folders."""
+
+    if data_path is None:
+        data_path = BUSI_DATA_PATH
+
+    data_path = Path(data_path).expanduser().resolve()
+
+    if not data_path.is_dir():
+        raise FileNotFoundError(
+            "BUSI dataset was not found at:\n"
+            f"{data_path}"
+        )
+
+    missing_class_folders = [
+        class_name
+        for class_name in BUSI_CLASS_NAMES
+        if not (data_path / class_name).is_dir()
+    ]
+
+    if missing_class_folders:
+        raise FileNotFoundError(
+            "The following BUSI class folders are missing:\n"
+            f"{missing_class_folders}\n\n"
+            f"Dataset folder: {data_path}"
+        )
+
+    return data_path
+
+
+def download_busi_dataset(
+    url=BUSI_DOWNLOAD_URL,
+    zip_path=BUSI_ZIP_PATH,
+    dataset_folder=BUSI_DATA_PATH,
+):
+    """Download and extract BUSI only when its dataset folder is missing."""
+
+    zip_path = Path(zip_path).expanduser().resolve()
+    dataset_folder = Path(dataset_folder).expanduser().resolve()
+    download_folder = zip_path.parent
+
+    if dataset_folder.is_dir():
+        return get_busi_data_path(dataset_folder)
+
+    print("BUSI dataset was not found.")
+    print(f"Expected location: {dataset_folder}")
+    print("Downloading BUSI dataset...")
+
+    download_folder.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    try:
+        with requests.get(
+            url,
+            stream=True,
+            timeout=120
+        ) as response:
+            response.raise_for_status()
+
+            with zip_path.open("wb") as zip_file:
+                for chunk in response.iter_content(chunk_size=8192):
+                    if chunk:
+                        zip_file.write(chunk)
+
+    except requests.RequestException as error:
+        raise RuntimeError(
+            "The BUSI dataset could not be downloaded.\n"
+            f"Download URL: {url}\n"
+            f"Expected dataset location: {dataset_folder}\n\n"
+            f"Original download error: {error}"
+        ) from error
+
+    if not zipfile.is_zipfile(zip_path):
+        raise RuntimeError(
+            "The downloaded BUSI file is not a valid ZIP archive:\n"
+            f"{zip_path}"
+        )
+
+    print("Download complete. Extracting dataset...")
+
+    with zipfile.ZipFile(zip_path, "r") as zip_ref:
+        zip_ref.extractall(download_folder)
+
+    data_path = get_busi_data_path(dataset_folder)
+
+    print("BUSI dataset setup complete.")
+    print(f"Dataset location: {data_path}")
+
+    return data_path
+
+
+def setup_busi_dataset(data_path=None, url=BUSI_DOWNLOAD_URL):
+    """Find BUSI, or download and validate it when using the default path.
+
+    A custom ``data_path`` is checked but never downloaded into automatically.
+    When ``data_path`` is omitted, the dataset is stored in the project's
+    ``BUSI_dataset/Dataset_BUSI_with_GT`` folder.
+    """
+
+    if data_path is not None:
+        return get_busi_data_path(data_path)
+
+    try:
+        return get_busi_data_path(BUSI_DATA_PATH)
+    except FileNotFoundError:
+        return download_busi_dataset(url=url)
+
+
+def get_busi_image_files(class_folder, include_masks=False):
+    """Return sorted original BUSI images or mask files from one class."""
+
+    class_folder = Path(class_folder)
+
+    if not class_folder.is_dir():
+        raise FileNotFoundError(
+            f"BUSI class folder was not found:\n{class_folder}"
+        )
+
+    image_files = []
+
+    for file_path in class_folder.iterdir():
+        if not file_path.is_file():
+            continue
+
+        if file_path.suffix.lower() not in IMAGE_EXTENSIONS:
+            continue
+
+        is_mask = "mask" in file_path.name.lower()
+
+        if include_masks != is_mask:
+            continue
+
+        image_files.append(file_path)
+
+    return sorted(image_files)
 
 class UltrasoundDataset(Dataset):
+
+    """Load grayscale ultrasound images for a PyTorch DataLoader."""
 
     def __init__(self, image_paths, labels, transform=None):
 
@@ -48,67 +325,175 @@ class UltrasoundDataset(Dataset):
         return image, label
         
 
-def get_busi_image_paths_and_labels(data_path):
+def get_busi_image_paths_and_labels(data_path=None, download_if_missing=True):
 
-    class_names = sorted([
-        folder_name
-        for folder_name in os.listdir(data_path)
-        if os.path.isdir(
-            os.path.join(
-                data_path,
-                folder_name
-            )
-        )
-    ])
+    """Set up BUSI and collect original image paths and integer labels.
+
+    When the default dataset is missing, ``download_if_missing=True`` downloads
+    it automatically. Masks are excluded from CNN classification inputs.
+    """
+
+    if data_path is None and download_if_missing:
+        data_path = setup_busi_dataset()
+    else:
+        data_path = get_busi_data_path(data_path)
+
+    class_names = list(BUSI_CLASS_NAMES)
 
     image_paths = []
     labels = []
 
     for label, class_name in enumerate(class_names):
 
-        folder_path = os.path.join(
-            data_path,
-            class_name
+        class_folder = data_path / class_name
+
+        for image_path in get_busi_image_files(class_folder):
+            image_paths.append(str(image_path))
+            labels.append(label)
+
+    if not image_paths:
+        raise ValueError(
+            "No original BUSI images were found at:\n"
+            f"{data_path}"
         )
-
-        for file_name in os.listdir(folder_path):
-
-            if "mask" in file_name.lower():
-                continue
-
-            if file_name.lower().endswith(
-                (".png", ".jpg", ".jpeg")
-            ):
-
-                image_path = os.path.join(
-                    folder_path,
-                    file_name
-                )
-
-                image_paths.append(
-                    image_path
-                )
-
-                labels.append(
-                    label
-                )
 
     return image_paths, labels, class_names
 
 
+def split_busi_dataset(
+    image_paths,
+    labels,
+    train_fraction=0.70,
+    test_fraction=0.15,
+    validation_fraction=0.15,
+    random_state=DEFAULT_SEED,
+):
+    """Create stratified training, testing, and validation path splits.
+
+    Stratification keeps approximately the same class balance in every split.
+    The project uses 70% for training, 15% for testing during development, and
+    15% for the final validation evaluation.
+    """
+
+    fractions = train_fraction + test_fraction + validation_fraction
+
+    if not np.isclose(fractions, 1.0):
+        raise ValueError(
+            "train_fraction, test_fraction, and validation_fraction "
+            "must add up to 1.0."
+        )
+
+    # Match the original notebook exactly: first reserve the combined testing
+    # and validation fraction instead of calculating it as 1 - train_fraction.
+    # This avoids a small floating-point rounding difference in split sizes.
+    remaining_fraction = test_fraction + validation_fraction
+
+    train_paths, remaining_paths, train_labels, remaining_labels = (
+        train_test_split(
+            image_paths,
+            labels,
+            test_size=remaining_fraction,
+            random_state=random_state,
+            stratify=labels
+        )
+    )
+
+    validation_share = validation_fraction / remaining_fraction
+
+    test_paths, validation_paths, test_labels, validation_labels = (
+        train_test_split(
+            remaining_paths,
+            remaining_labels,
+            test_size=validation_share,
+            random_state=random_state,
+            stratify=remaining_labels
+        )
+    )
+
+    return {
+        "train_paths": train_paths,
+        "train_labels": train_labels,
+        "test_paths": test_paths,
+        "test_labels": test_labels,
+        "validation_paths": validation_paths,
+        "validation_labels": validation_labels,
+    }
+
+
+def create_cnn_dataloaders(
+    splits,
+    train_transform,
+    eval_transform,
+    batch_size=32,
+):
+    """Create reusable PyTorch DataLoaders from BUSI path splits.
+
+    Training data is shuffled each epoch. Testing and validation are not
+    shuffled so their evaluation order remains stable. ``batch_size=32`` means
+    the model processes up to 32 images before each weight update.
+    """
+
+    train_dataset = UltrasoundDataset(
+        splits["train_paths"],
+        splits["train_labels"],
+        transform=train_transform
+    )
+
+    test_dataset = UltrasoundDataset(
+        splits["test_paths"],
+        splits["test_labels"],
+        transform=eval_transform
+    )
+
+    validation_dataset = UltrasoundDataset(
+        splits["validation_paths"],
+        splits["validation_labels"],
+        transform=eval_transform
+    )
+
+    return {
+        "train": DataLoader(
+            train_dataset,
+            batch_size=batch_size,
+            shuffle=True
+        ),
+        "test": DataLoader(
+            test_dataset,
+            batch_size=batch_size,
+            shuffle=False
+        ),
+        "validation": DataLoader(
+            validation_dataset,
+            batch_size=batch_size,
+            shuffle=False
+        ),
+    }
 
 
 
-def get_cnn_transforms(image_size=128):
+
+
+# ============================================================
+# 4. IMAGE PREPROCESSING AND AUGMENTATION
+# ============================================================
+
+def get_cnn_transforms(image_size=DEFAULT_IMAGE_SIZE):
+    """Create baseline training and non-training transforms.
+
+    Training images are resized, randomly flipped, randomly rotated up to
+    10 degrees, converted to tensors, and normalized. Testing and validation
+    images are only resized, converted, and normalized so evaluation remains
+    consistent and does not contain random augmentation.
+    """
 
     train_transform = transforms.Compose([
         transforms.Resize((image_size, image_size)),
-        transforms.RandomHorizontalFlip(),
-        transforms.RandomRotation(10),
+        transforms.RandomHorizontalFlip(p=DEFAULT_FLIP_PROBABILITY),
+        transforms.RandomRotation(DEFAULT_ROTATION),
         transforms.ToTensor(),
         transforms.Normalize(
-            mean=[0.5],
-            std=[0.5]
+            mean=DEFAULT_NORMALIZE_MEAN,
+            std=DEFAULT_NORMALIZE_STD
         )
     ])
 
@@ -116,8 +501,8 @@ def get_cnn_transforms(image_size=128):
         transforms.Resize((image_size, image_size)),
         transforms.ToTensor(),
         transforms.Normalize(
-            mean=[0.5],
-            std=[0.5]
+            mean=DEFAULT_NORMALIZE_MEAN,
+            std=DEFAULT_NORMALIZE_STD
         )
     ])
 
@@ -125,37 +510,78 @@ def get_cnn_transforms(image_size=128):
 
 
 
+# ============================================================
+# 5. CNN MODEL
+# ============================================================
+
 class SimpleCNN(nn.Module):
 
-    def __init__(self, num_classes=3, image_size=128):
+    """Three-layer CNN for single-channel ultrasound images.
+
+    Architecture:
+    - Convolution 1: 1 input channel to 16 feature maps.
+    - Convolution 2: 16 to 32 feature maps.
+    - Convolution 3: 32 to 64 feature maps.
+    - Every convolution uses a 3 x 3 kernel, padding 1, ReLU, and 2 x 2 pooling.
+    - The classifier uses 128 hidden units, dropout, and one output per class.
+    """
+
+    def __init__(
+        self,
+        num_classes=DEFAULT_NUM_CLASSES,
+        image_size=DEFAULT_IMAGE_SIZE,
+        dropout=DEFAULT_DROPOUT,
+    ):
 
         super().__init__()
 
+        channel_1, channel_2, channel_3 = DEFAULT_CONV_CHANNELS
+
         self.features = nn.Sequential(
 
-            nn.Conv2d(1, 16, kernel_size=3, padding=1),
+            nn.Conv2d(
+                DEFAULT_INPUT_CHANNELS,
+                channel_1,
+                kernel_size=DEFAULT_KERNEL_SIZE,
+                padding=DEFAULT_CONV_PADDING
+            ),
             nn.ReLU(),
-            nn.MaxPool2d(2),
+            nn.MaxPool2d(DEFAULT_POOL_SIZE),
 
-            nn.Conv2d(16, 32, kernel_size=3, padding=1),
+            nn.Conv2d(
+                channel_1,
+                channel_2,
+                kernel_size=DEFAULT_KERNEL_SIZE,
+                padding=DEFAULT_CONV_PADDING
+            ),
             nn.ReLU(),
-            nn.MaxPool2d(2),
+            nn.MaxPool2d(DEFAULT_POOL_SIZE),
 
-            nn.Conv2d(32, 64, kernel_size=3, padding=1),
+            nn.Conv2d(
+                channel_2,
+                channel_3,
+                kernel_size=DEFAULT_KERNEL_SIZE,
+                padding=DEFAULT_CONV_PADDING
+            ),
             nn.ReLU(),
-            nn.MaxPool2d(2)
+            nn.MaxPool2d(DEFAULT_POOL_SIZE)
 
         )
 
-        final_size = image_size // 8
+        number_of_pool_layers = len(DEFAULT_CONV_CHANNELS)
+        total_pool_reduction = DEFAULT_POOL_SIZE ** number_of_pool_layers
+        final_size = image_size // total_pool_reduction
 
         self.classifier = nn.Sequential(
 
             nn.Flatten(),
-            nn.Linear(64 * final_size * final_size, 128),
+            nn.Linear(
+                channel_3 * final_size * final_size,
+                DEFAULT_HIDDEN_UNITS
+            ),
             nn.ReLU(),
-            nn.Dropout(0.4),
-            nn.Linear(128, num_classes)
+            nn.Dropout(dropout),
+            nn.Linear(DEFAULT_HIDDEN_UNITS, num_classes)
 
         )
 
@@ -169,6 +595,10 @@ class SimpleCNN(nn.Module):
 
 
 
+# ============================================================
+# 6. CORE TRAINING AND EVALUATION
+# ============================================================
+
 def train_one_epoch(
     model,
     train_loader,
@@ -176,6 +606,7 @@ def train_one_epoch(
     optimizer,
     device
 ):
+    """Train a model for one complete pass through the training set."""
 
     model.train()
 
@@ -216,6 +647,7 @@ def evaluate_model(
     loss_function,
     device
 ):
+    """Evaluate a model without changing its weights."""
 
     model.eval()
 
@@ -258,9 +690,15 @@ def train_cnn(
     train_loader,
     test_loader,
     device,
-    epochs=20,
-    learning_rate=0.001
+    epochs=DEFAULT_BASELINE_EPOCHS,
+    learning_rate=DEFAULT_LEARNING_RATE
 ):
+    """Train the baseline CNN and return history and final test predictions.
+
+    ``epochs`` is the number of complete passes through the training data.
+    ``learning_rate`` controls the Adam optimizer's update size. Cross-entropy
+    loss is used because this is a multi-class classification problem.
+    """
 
     loss_function = nn.CrossEntropyLoss()
 
@@ -309,8 +747,9 @@ def train_cnn(
 
 
 def plot_cnn_accuracy(history_df):
+    """Plot baseline training and test accuracy by epoch."""
 
-    plt.figure(figsize=(8, 5))
+    plt.figure(figsize=DEFAULT_ACCURACY_FIGSIZE)
 
     plt.plot(
         history_df["Epoch"],
@@ -339,8 +778,9 @@ def plot_cnn_accuracy(history_df):
 def plot_cnn_confusion_matrix(
     true_labels,
     predicted_labels,
-    class_names=["benign", "malignant", "normal"]
+    class_names=BUSI_CLASS_NAMES
 ):
+    """Plot a confusion matrix from CNN predictions."""
 
     cm = confusion_matrix(
         true_labels,
@@ -352,11 +792,11 @@ def plot_cnn_confusion_matrix(
         display_labels=class_names
     )
 
-    fig, ax = plt.subplots(figsize=(7, 7))
+    fig, ax = plt.subplots(figsize=DEFAULT_CM_FIGSIZE)
 
     display.plot(
         ax=ax,
-        cmap="Blues",
+        cmap=DEFAULT_CM_COLOR,
         values_format="d"
     )
 
@@ -366,13 +806,13 @@ def plot_cnn_confusion_matrix(
 
 
 
-## Experimental necessities:
+# ============================================================
+# 7. REPRODUCIBILITY AND INPUT PREVIEW
+# ============================================================
 
-import random
-import torch
 
-
-def set_random_seed(seed=42):
+def set_random_seed(seed=DEFAULT_SEED):
+    """Set Python, NumPy, and PyTorch seeds for repeatable experiments."""
 
     random.seed(seed)
 
@@ -395,10 +835,11 @@ def show_cnn_input_examples(
     image_paths,
     labels,
     transform,
-    class_names=["benign", "malignant", "normal"]
+    class_names=BUSI_CLASS_NAMES
 ):
+    """Show one original and transformed image from each class."""
 
-    plt.figure(figsize=(10, 12))
+    plt.figure(figsize=DEFAULT_PREVIEW_FIGSIZE)
 
     for class_index, class_name in enumerate(class_names):
 
@@ -426,7 +867,7 @@ def show_cnn_input_examples(
 
         plt.imshow(
             original_image,
-            cmap="gray"
+            cmap=DEFAULT_IMAGE_COLOR
         )
 
         plt.title(
@@ -443,7 +884,7 @@ def show_cnn_input_examples(
 
         plt.imshow(
             transformed_image.squeeze(),
-            cmap="gray"
+            cmap=DEFAULT_IMAGE_COLOR
         )
 
         plt.title(
@@ -455,8 +896,9 @@ def show_cnn_input_examples(
     plt.tight_layout()
     plt.show()
 
-# EXPERIMENT B: CNN WITH VALIDATION AND EARLY STOPPING
-# =====================================================
+# ============================================================
+# 8. EARLY STOPPING AND CLASS-WEIGHT HELPERS
+# ============================================================
 
 
 def train_cnn_with_early_stopping(
@@ -464,16 +906,21 @@ def train_cnn_with_early_stopping(
     train_loader,
     test_loader,
     device,
-    epochs=30,
-    learning_rate=0.001,
-    patience=5,
+    epochs=DEFAULT_EARLY_STOP_EPOCHS,
+    learning_rate=DEFAULT_LEARNING_RATE,
+    patience=DEFAULT_PATIENCE,
     class_weights=None
 ):
+    """Train with early stopping based on test-set accuracy.
 
-
+    Project split convention:
+    - The training set updates the model weights.
+    - The testing set checks each epoch and controls early stopping.
+    - The validation set stays untouched until final evaluation.
+    """
 
     loss_function = create_loss_function(
-    class_weights=class_weights
+        class_weights=class_weights
     )
 
     optimizer = torch.optim.Adam(
@@ -544,10 +991,8 @@ def train_cnn_with_early_stopping(
     return history_df, best_epoch, best_test_accuracy
 
 
-# CNN LOSS FUNCTION
-# =================
-
 def create_loss_function(class_weights=None):
+    """Create cross-entropy loss, optionally with class weights."""
 
     if class_weights is not None:
 
@@ -562,9 +1007,6 @@ def create_loss_function(class_weights=None):
     return loss_function
 
 
-# CNN TRAINING HELPER
-# =====================
-
 def run_cnn_epoch_pair(
     model,
     train_loader,
@@ -572,8 +1014,9 @@ def run_cnn_epoch_pair(
     device,
     loss_function,
     optimizer,
-    eval_name="Validation"
+    eval_name="Test"
 ):
+    """Run one training epoch followed by one test/evaluation epoch."""
 
     train_loss, train_accuracy = train_one_epoch(
         model,
@@ -599,12 +1042,114 @@ def run_cnn_epoch_pair(
 
     return results, true_labels, predicted_labels
 
-# CNN Test ACCURACY PLOT
-# ==============================
+
+def evaluate_final_validation(
+    model,
+    validation_loader,
+    device,
+    class_weights=None,
+):
+    """Evaluate the selected model once on the untouched validation set.
+
+    Call this only after training, testing, early stopping, and experiment
+    selection are finished. This function does not update model weights.
+    """
+
+    loss_function = create_loss_function(
+        class_weights=class_weights
+    )
+
+    validation_loss, validation_accuracy, true_labels, predicted_labels = (
+        evaluate_model(
+            model,
+            validation_loader,
+            loss_function,
+            device
+        )
+    )
+
+    results = {
+        "Validation Loss": validation_loss,
+        "Validation Accuracy": validation_accuracy,
+    }
+
+    print(
+        f"Final Validation Accuracy: {validation_accuracy:.4f}"
+    )
+
+    return results, true_labels, predicted_labels
+
+
+def run_cnn_experiment(
+    experiment_name,
+    train_loader,
+    test_loader,
+    validation_loader,
+    num_classes,
+    device,
+    image_size=DEFAULT_IMAGE_SIZE,
+    epochs=DEFAULT_EARLY_STOP_EPOCHS,
+    learning_rate=DEFAULT_LEARNING_RATE,
+    patience=DEFAULT_PATIENCE,
+    class_weights=None,
+    seed=DEFAULT_SEED,
+):
+    """Run one complete training, testing, and final validation experiment.
+
+    This helper creates a fresh SimpleCNN, trains on ``train_loader``, checks
+    ``test_loader`` after each epoch, restores the best test checkpoint, and
+    evaluates that selected model once on ``validation_loader``. It returns
+    the model, history, metrics, and validation predictions in one dictionary.
+    """
+
+    print(f"\n{experiment_name}")
+    print("=" * len(experiment_name))
+
+    set_random_seed(seed)
+
+    model = SimpleCNN(
+        num_classes=num_classes,
+        image_size=image_size
+    ).to(device)
+
+    history, best_epoch, best_test_accuracy = (
+        train_cnn_with_early_stopping(
+            model=model,
+            train_loader=train_loader,
+            test_loader=test_loader,
+            device=device,
+            epochs=epochs,
+            learning_rate=learning_rate,
+            patience=patience,
+            class_weights=class_weights
+        )
+    )
+
+    validation_results, validation_true, validation_pred = (
+        evaluate_final_validation(
+            model=model,
+            validation_loader=validation_loader,
+            device=device,
+            class_weights=class_weights
+        )
+    )
+
+    return {
+        "experiment": experiment_name,
+        "model": model,
+        "history": history,
+        "best_epoch": best_epoch,
+        "best_test_accuracy": best_test_accuracy,
+        "validation_loss": validation_results["Validation Loss"],
+        "validation_accuracy": validation_results["Validation Accuracy"],
+        "validation_true": validation_true,
+        "validation_pred": validation_pred,
+    }
 
 def plot_cnn_training_history(history_df):
+    """Plot training and testing accuracy for early-stopping runs."""
 
-    plt.figure(figsize=(8, 5))
+    plt.figure(figsize=DEFAULT_ACCURACY_FIGSIZE)
 
     plt.plot(
         history_df["Epoch"],
@@ -629,10 +1174,12 @@ def plot_cnn_training_history(history_df):
     plt.show()
 
 
-# EXPERIMENT C: CLASS WEIGHTS
-# ===========================
-
 def get_class_weights(labels, device=None):
+    """Calculate balanced class weights from training labels only.
+
+    Less common classes receive larger weights so their mistakes affect the
+    loss more. ``device`` moves the weights to the CPU or GPU used by the CNN.
+    """
 
     labels = np.array(labels)
 
@@ -655,24 +1202,31 @@ def get_class_weights(labels, device=None):
     return weights
 
 
-## Experiment D: 
-## ++++++++++++++
+# ============================================================
+# 9. OPTIONAL AUGMENTATION EXPERIMENTS
+# ============================================================
+# Strong augmentation: flip, rotate, translate, and slightly scale images.
 
-def get_stronger_cnn_transforms(image_size=128):
+def get_stronger_cnn_transforms(image_size=DEFAULT_IMAGE_SIZE):
+    """Create stronger geometric augmentation for the training set.
+
+    Training images may flip, rotate up to 15 degrees, shift up to 5%, and
+    zoom from 95% to 105%. Testing and validation receive no random changes.
+    """
 
     train_transform = transforms.Compose([
         transforms.Resize((image_size, image_size)),
-        transforms.RandomHorizontalFlip(p=0.5),
-        transforms.RandomRotation(15),
+        transforms.RandomHorizontalFlip(p=DEFAULT_FLIP_PROBABILITY),
+        transforms.RandomRotation(DEFAULT_STRONG_ROTATION),
         transforms.RandomAffine(
             degrees=0,
-            translate=(0.05, 0.05),
-            scale=(0.95, 1.05)
+            translate=DEFAULT_TRANSLATE,
+            scale=DEFAULT_SCALE
         ),
         transforms.ToTensor(),
         transforms.Normalize(
-            mean=[0.5],
-            std=[0.5]
+            mean=DEFAULT_NORMALIZE_MEAN,
+            std=DEFAULT_NORMALIZE_STD
         )
     ])
 
@@ -680,20 +1234,25 @@ def get_stronger_cnn_transforms(image_size=128):
         transforms.Resize((image_size, image_size)),
         transforms.ToTensor(),
         transforms.Normalize(
-            mean=[0.5],
-            std=[0.5]
+            mean=DEFAULT_NORMALIZE_MEAN,
+            std=DEFAULT_NORMALIZE_STD
         )
     ])
 
     return train_transform, test_transform
 
 
-## Experiment E:
-##+++++++++++++
+# Speckle noise: simulates the grain-like noise common in ultrasound images.
 
 class AddSpeckleNoise:
 
-    def __init__(self, noise_level=0.08):
+    """Add multiplicative grain-like noise to an ultrasound tensor.
+
+    ``noise_level`` controls noise strength. The default 0.08 is an 8% level.
+    Output values are limited to the valid tensor range from 0 to 1.
+    """
+
+    def __init__(self, noise_level=DEFAULT_SPECKLE_LEVEL):
         self.noise_level = noise_level
 
     def __call__(self, image_tensor):
@@ -704,22 +1263,26 @@ class AddSpeckleNoise:
         return noisy_image
 
 
-def get_speckle_noise_transforms(image_size=128, noise_level=0.08):
+def get_speckle_noise_transforms(
+    image_size=DEFAULT_IMAGE_SIZE,
+    noise_level=DEFAULT_SPECKLE_LEVEL,
+):
+    """Create strong augmentation with simulated speckle noise."""
 
     train_transform = transforms.Compose([
         transforms.Resize((image_size, image_size)),
-        transforms.RandomHorizontalFlip(p=0.5),
-        transforms.RandomRotation(15),
+        transforms.RandomHorizontalFlip(p=DEFAULT_FLIP_PROBABILITY),
+        transforms.RandomRotation(DEFAULT_STRONG_ROTATION),
         transforms.RandomAffine(
             degrees=0,
-            translate=(0.05, 0.05),
-            scale=(0.95, 1.05)
+            translate=DEFAULT_TRANSLATE,
+            scale=DEFAULT_SCALE
         ),
         transforms.ToTensor(),
         AddSpeckleNoise(noise_level=noise_level),
         transforms.Normalize(
-            mean=[0.5],
-            std=[0.5]
+            mean=DEFAULT_NORMALIZE_MEAN,
+            std=DEFAULT_NORMALIZE_STD
         )
     ])
 
@@ -727,8 +1290,8 @@ def get_speckle_noise_transforms(image_size=128, noise_level=0.08):
         transforms.Resize((image_size, image_size)),
         transforms.ToTensor(),
         transforms.Normalize(
-            mean=[0.5],
-            std=[0.5]
+            mean=DEFAULT_NORMALIZE_MEAN,
+            std=DEFAULT_NORMALIZE_STD
         )
     ])
 
@@ -737,13 +1300,18 @@ def get_speckle_noise_transforms(image_size=128, noise_level=0.08):
 
 
 
-## Experiment F: 
-## +++++++++++++
+# Salt-and-pepper noise: randomly changes a small number of pixels.
 
 
 class AddSaltPepperNoise:
 
-    def __init__(self, noise_amount=0.02):
+    """Randomly replace pixels with black or white values.
+
+    ``noise_amount=0.02`` changes 2% of pixels in total: about 1% become black
+    and about 1% become white.
+    """
+
+    def __init__(self, noise_amount=DEFAULT_SALT_PEPPER_AMOUNT):
         self.noise_amount = noise_amount
 
     def __call__(self, image_tensor):
@@ -757,22 +1325,26 @@ class AddSaltPepperNoise:
         return noisy_image
 
 
-def get_salt_pepper_noise_transforms(image_size=128, noise_amount=0.02):
+def get_salt_pepper_noise_transforms(
+    image_size=DEFAULT_IMAGE_SIZE,
+    noise_amount=DEFAULT_SALT_PEPPER_AMOUNT,
+):
+    """Create strong augmentation with salt-and-pepper noise."""
 
     train_transform = transforms.Compose([
         transforms.Resize((image_size, image_size)),
-        transforms.RandomHorizontalFlip(p=0.5),
-        transforms.RandomRotation(15),
+        transforms.RandomHorizontalFlip(p=DEFAULT_FLIP_PROBABILITY),
+        transforms.RandomRotation(DEFAULT_STRONG_ROTATION),
         transforms.RandomAffine(
             degrees=0,
-            translate=(0.05, 0.05),
-            scale=(0.95, 1.05)
+            translate=DEFAULT_TRANSLATE,
+            scale=DEFAULT_SCALE
         ),
         transforms.ToTensor(),
         AddSaltPepperNoise(noise_amount=noise_amount),
         transforms.Normalize(
-            mean=[0.5],
-            std=[0.5]
+            mean=DEFAULT_NORMALIZE_MEAN,
+            std=DEFAULT_NORMALIZE_STD
         )
     ])
 
@@ -780,20 +1352,26 @@ def get_salt_pepper_noise_transforms(image_size=128, noise_amount=0.02):
         transforms.Resize((image_size, image_size)),
         transforms.ToTensor(),
         transforms.Normalize(
-            mean=[0.5],
-            std=[0.5]
+            mean=DEFAULT_NORMALIZE_MEAN,
+            std=DEFAULT_NORMALIZE_STD
         )
     ])
 
     return train_transform, test_transform
 
-## CLAHE:
+# CLAHE: increases local contrast before resizing the image.
 
+def apply_clahe(
+    image,
+    clip_limit=DEFAULT_CLAHE_CLIP_LIMIT,
+    tile_grid_size=DEFAULT_CLAHE_GRID_SIZE,
+):
+    """Apply contrast-limited adaptive histogram equalization to one image.
 
-import cv2
-import numpy as np
-
-def apply_clahe(image, clip_limit=2.0, tile_grid_size=(8, 8)):
+    ``clip_limit=2.0`` limits excessive contrast amplification. The 8 x 8
+    tile grid improves contrast in small local areas instead of treating the
+    whole image as one region.
+    """
 
     image = np.array(image)
 
@@ -806,22 +1384,23 @@ def apply_clahe(image, clip_limit=2.0, tile_grid_size=(8, 8)):
 
     return Image.fromarray(image)
 
-def get_clahe_transforms(image_size=128):
+def get_clahe_transforms(image_size=DEFAULT_IMAGE_SIZE):
+    """Create train and evaluation transforms that apply CLAHE."""
 
     train_transform = transforms.Compose([
         transforms.Lambda(apply_clahe),
         transforms.Resize((image_size, image_size)),
-        transforms.RandomHorizontalFlip(p=0.5),
-        transforms.RandomRotation(15),
+        transforms.RandomHorizontalFlip(p=DEFAULT_FLIP_PROBABILITY),
+        transforms.RandomRotation(DEFAULT_STRONG_ROTATION),
         transforms.RandomAffine(
             degrees=0,
-            translate=(0.05, 0.05),
-            scale=(0.95, 1.05)
+            translate=DEFAULT_TRANSLATE,
+            scale=DEFAULT_SCALE
         ),
         transforms.ToTensor(),
         transforms.Normalize(
-            mean=[0.5],
-            std=[0.5]
+            mean=DEFAULT_NORMALIZE_MEAN,
+            std=DEFAULT_NORMALIZE_STD
         )
     ])
 
@@ -830,8 +1409,8 @@ def get_clahe_transforms(image_size=128):
         transforms.Resize((image_size, image_size)),
         transforms.ToTensor(),
         transforms.Normalize(
-            mean=[0.5],
-            std=[0.5]
+            mean=DEFAULT_NORMALIZE_MEAN,
+            std=DEFAULT_NORMALIZE_STD
         )
     ])
 
@@ -839,10 +1418,17 @@ def get_clahe_transforms(image_size=128):
 
 
 
-# CNN RESULTS SUMMARY
-# ===================
+# ============================================================
+# 10. RESULTS TABLES AND PLOTS
+# ============================================================
 
 def create_cnn_results_table(results):
+    """Convert experiment results into a percentage summary table.
+
+    Accuracy values are multiplied by 100 and rounded to two decimal places.
+    The table keeps the experiment name, best test accuracy, and one final
+    validation accuracy.
+    """
 
     results_df = pd.DataFrame(results)
 
@@ -870,8 +1456,8 @@ def create_cnn_results_table(results):
 
 def plot_cnn_results_comparison(
     results_df,
-    figsize=(7, 4.5),
-    colors=("#FF6A00", "#FFEA00"),
+    figsize=DEFAULT_RESULTS_FIGSIZE,
+    colors=DEFAULT_RESULTS_COLORS,
     title="CNN Experiment Accuracy Comparison",
     x_axis_labels=("Exp A", "Exp B", "Exp C"),
     bar_labels=(
@@ -880,8 +1466,19 @@ def plot_cnn_results_comparison(
         "Early Stopping\n+ Class Weights\n(50 Epochs)"
     ),
     save_path=None,
-    dpi=600
+    dpi=DEFAULT_RESULTS_DPI
 ):
+    """Compare best test accuracy with final validation accuracy.
+
+    Settings:
+    - ``figsize`` controls the graph width and height in inches.
+    - ``colors`` keeps the original orange and bright-yellow poster colors.
+    - ``title`` controls the heading shown above the graph.
+    - ``x_axis_labels`` names the experiments below the bars.
+    - ``bar_labels`` describes each experiment inside its orange bar.
+    - ``save_path`` saves a copy only when a path is provided.
+    - ``dpi`` controls saved-image quality; 600 DPI is poster quality.
+    """
 
     graph_df = results_df.set_index("Experiment")
 
@@ -891,9 +1488,10 @@ def plot_cnn_results_comparison(
         kind="bar",
         ax=ax,
         color=colors,
-        width=0.70
+        width=DEFAULT_BAR_WIDTH
     )
 
+    # Put one-decimal accuracy labels three points above each bar.
     for container in ax.containers:
         ax.bar_label(
             container,
@@ -903,6 +1501,7 @@ def plot_cnn_results_comparison(
             fontweight="bold"
         )
 
+    # Add vertical experiment descriptions inside the orange bars.
     orange_bars = ax.containers[0]
 
     for bar, label in zip(orange_bars, bar_labels):
@@ -918,10 +1517,11 @@ def plot_cnn_results_comparison(
             fontweight="bold"
         )
 
+    # Larger bold text is used so the graph remains readable on the poster.
     ax.set_title(title, fontsize=20, fontweight="bold", pad=20)
     ax.set_ylabel("Accuracy (%)", fontsize=16, fontweight="bold")
     ax.set_xlabel("Experiment", fontsize=16, fontweight="bold", labelpad=18)
-    ax.set_ylim(0, 117)
+    ax.set_ylim(*DEFAULT_RESULTS_Y_LIMIT)
 
     ax.set_xticklabels(
         x_axis_labels,
@@ -931,6 +1531,7 @@ def plot_cnn_results_comparison(
     )
 
     ax.tick_params(axis="y", labelsize=13)
+    # A light dashed horizontal grid makes accuracy values easier to compare.
     ax.grid(axis="y", linestyle="--", alpha=0.3)
 
     ax.legend(
@@ -942,6 +1543,7 @@ def plot_cnn_results_comparison(
         labelspacing=0.6
     )
 
+    # Preserve space for the title, labels, and legend without cutting them off.
     fig.subplots_adjust(
         top=0.88,
         bottom=0.22,
