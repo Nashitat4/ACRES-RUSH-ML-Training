@@ -1417,20 +1417,36 @@ def get_clahe_transforms(image_size=DEFAULT_IMAGE_SIZE):
     return train_transform, test_transform
 
 
-
 # ============================================================
 # 10. RESULTS TABLES AND PLOTS
 # ============================================================
 
 def create_cnn_results_table(results):
-    """Convert experiment results into a percentage summary table.
+    """Create a percentage summary table from CNN experiment results.
 
-    Accuracy values are multiplied by 100 and rounded to two decimal places.
-    The table keeps the experiment name, best test accuracy, and one final
-    validation accuracy.
+    Required fields for every experiment:
+    - Experiment
+    - Best Test Accuracy
+    - Final Validation Accuracy
     """
 
+    required_columns = {
+        "Experiment",
+        "Best Test Accuracy",
+        "Final Validation Accuracy",
+    }
+
     results_df = pd.DataFrame(results)
+
+    missing_columns = required_columns.difference(
+        results_df.columns
+    )
+
+    if missing_columns:
+        raise ValueError(
+            "The results are missing these required fields: "
+            f"{sorted(missing_columns)}"
+        )
 
     results_df["Best Test Accuracy (%)"] = (
         results_df["Best Test Accuracy"] * 100
@@ -1440,99 +1456,194 @@ def create_cnn_results_table(results):
         results_df["Final Validation Accuracy"] * 100
     ).round(2)
 
-    results_df = results_df[
+    return results_df[
         [
             "Experiment",
             "Best Test Accuracy (%)",
-            "Final Validation Accuracy (%)"
+            "Final Validation Accuracy (%)",
         ]
     ]
 
 
-    return results_df
-
-
-
-
 def plot_cnn_results_comparison(
     results_df,
-    figsize=DEFAULT_RESULTS_FIGSIZE,
+    experiment_descriptions=None,
+    figsize=None,
     colors=DEFAULT_RESULTS_COLORS,
     title="CNN Experiment Accuracy Comparison",
-    x_axis_labels=("Exp A", "Exp B", "Exp C"),
-    bar_labels=(
-        "Baseline CNN\n(20 Epochs)",
-        "Early Stopping\n(50 Epochs)",
-        "Early Stopping\n+ Class Weights\n(50 Epochs)"
-    ),
     save_path=None,
-    dpi=DEFAULT_RESULTS_DPI
+    dpi=DEFAULT_RESULTS_DPI,
 ):
-    """Compare best test accuracy with final validation accuracy.
+    """Compare testing and final validation accuracy for any experiments.
 
-    Settings:
-    - ``figsize`` controls the graph width and height in inches.
-    - ``colors`` keeps the original orange and bright-yellow poster colors.
-    - ``title`` controls the heading shown above the graph.
-    - ``x_axis_labels`` names the experiments below the bars.
-    - ``bar_labels`` describes each experiment inside its orange bar.
-    - ``save_path`` saves a copy only when a path is provided.
-    - ``dpi`` controls saved-image quality; 600 DPI is poster quality.
+    Parameters
+    ----------
+    results_df:
+        Table created by ``create_cnn_results_table()``.
+
+    experiment_descriptions:
+        Optional dictionary containing descriptions to place inside the
+        orange bars. The dictionary keys must match the experiment names.
+
+    figsize:
+        Graph width and height. When omitted, the width is calculated from
+        the number of experiments.
+
+    colors:
+        Colors for testing and validation bars.
+
+    title:
+        Heading displayed above the graph.
+
+    save_path:
+        Saves the graph when a file path is provided.
+
+    dpi:
+        Resolution of the saved graph.
     """
 
-    graph_df = results_df.set_index("Experiment")
+    required_columns = {
+        "Experiment",
+        "Best Test Accuracy (%)",
+        "Final Validation Accuracy (%)",
+    }
 
-    fig, ax = plt.subplots(figsize=figsize)
+    missing_columns = required_columns.difference(
+        results_df.columns
+    )
+
+    if missing_columns:
+        raise ValueError(
+            "The results table is missing these required columns: "
+            f"{sorted(missing_columns)}"
+        )
+
+    graph_df = results_df.set_index("Experiment")[
+        [
+            "Best Test Accuracy (%)",
+            "Final Validation Accuracy (%)",
+        ]
+    ]
+
+    number_of_experiments = len(graph_df)
+
+    if number_of_experiments == 0:
+        raise ValueError(
+            "The results table does not contain any experiments."
+        )
+
+    # Increase the graph width automatically when more experiments are added.
+    if figsize is None:
+        figure_width = max(
+            DEFAULT_RESULTS_FIGSIZE[0],
+            number_of_experiments * 1.8,
+        )
+
+        figsize = (
+            figure_width,
+            DEFAULT_RESULTS_FIGSIZE[1],
+        )
+
+    fig, ax = plt.subplots(
+        figsize=figsize
+    )
 
     graph_df.plot(
         kind="bar",
         ax=ax,
         color=colors,
-        width=DEFAULT_BAR_WIDTH
+        width=DEFAULT_BAR_WIDTH,
     )
 
-    # Put one-decimal accuracy labels three points above each bar.
+    # Display each accuracy value above its bar.
     for container in ax.containers:
         ax.bar_label(
             container,
             fmt="%.1f",
             padding=3,
             fontsize=10,
-            fontweight="bold"
+            fontweight="bold",
         )
 
-    # Add vertical experiment descriptions inside the orange bars.
-    orange_bars = ax.containers[0]
+    # Add optional descriptions inside the testing bars.
+    if experiment_descriptions is not None:
 
-    for bar, label in zip(orange_bars, bar_labels):
-        ax.text(
-            bar.get_x() + bar.get_width() / 2,
-            bar.get_height() / 2,
-            label,
-            ha="center",
-            va="center",
-            rotation=90,
-            color="white",
-            fontsize=10,
-            fontweight="bold"
-        )
+        testing_bars = ax.containers[0]
 
-    # Larger bold text is used so the graph remains readable on the poster.
-    ax.set_title(title, fontsize=20, fontweight="bold", pad=20)
-    ax.set_ylabel("Accuracy (%)", fontsize=16, fontweight="bold")
-    ax.set_xlabel("Experiment", fontsize=16, fontweight="bold", labelpad=18)
-    ax.set_ylim(*DEFAULT_RESULTS_Y_LIMIT)
+        for bar, experiment_name in zip(
+            testing_bars,
+            graph_df.index,
+        ):
+            description = experiment_descriptions.get(
+                experiment_name,
+                "",
+            )
 
-    ax.set_xticklabels(
-        x_axis_labels,
-        rotation=0,
-        fontsize=13,
-        fontweight="bold"
+            if not description:
+                continue
+
+            ax.text(
+                bar.get_x() + bar.get_width() / 2,
+                bar.get_height() / 2,
+                description,
+                ha="center",
+                va="center",
+                rotation=90,
+                color="white",
+                fontsize=10,
+                fontweight="bold",
+            )
+
+    ax.set_title(
+        title,
+        fontsize=20,
+        fontweight="bold",
+        pad=20,
     )
 
-    ax.tick_params(axis="y", labelsize=13)
-    # A light dashed horizontal grid makes accuracy values easier to compare.
-    ax.grid(axis="y", linestyle="--", alpha=0.3)
+    ax.set_ylabel(
+        "Accuracy (%)",
+        fontsize=16,
+        fontweight="bold",
+    )
+
+    ax.set_xlabel(
+        "Experiment",
+        fontsize=16,
+        fontweight="bold",
+        labelpad=18,
+    )
+
+    # Experiment names come directly from the results table.
+    ax.set_xticklabels(
+        graph_df.index,
+        rotation=0,
+        fontsize=13,
+        fontweight="bold",
+    )
+
+    # Calculate enough vertical space for the accuracy labels.
+    highest_accuracy = graph_df.to_numpy().max()
+    upper_limit = max(
+        120,
+        highest_accuracy + 12,
+    )
+
+    ax.set_ylim(
+        0,
+        upper_limit,
+    )
+
+    ax.tick_params(
+        axis="y",
+        labelsize=13,
+    )
+
+    ax.grid(
+        axis="y",
+        linestyle="--",
+        alpha=0.3,
+    )
 
     ax.legend(
         fontsize=10,
@@ -1540,23 +1651,17 @@ def plot_cnn_results_comparison(
         bbox_to_anchor=(0.02, 0.99),
         frameon=True,
         borderpad=0.8,
-        labelspacing=0.6
+        labelspacing=0.6,
     )
 
-    # Preserve space for the title, labels, and legend without cutting them off.
-    fig.subplots_adjust(
-        top=0.88,
-        bottom=0.22,
-        left=0.12,
-        right=0.98
-    )
+    fig.tight_layout()
 
     if save_path is not None:
         fig.savefig(
             save_path,
             dpi=dpi,
             bbox_inches="tight",
-            facecolor="white"
+            facecolor="white",
         )
 
     plt.show()
