@@ -10,7 +10,7 @@
 #SBATCH --output=outputs/tpot_7day_5min/slurm_%j.out
 #SBATCH --error=outputs/tpot_7day_5min/slurm_%j.err
 
-PROJECT_ROOT=/mnt/ffs24/home/ahsannas/ACRES-RUSH-ML-Training
+PROJECT_ROOT=./ACRES-RUSH-ML-Training
 
 cd "$PROJECT_ROOT" || exit 1
 

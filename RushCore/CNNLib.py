@@ -193,11 +193,14 @@ def download_busi_dataset(
 ):
     """Download and extract BUSI only when its dataset folder is missing."""
 
+    print(f"Attempting to download {BUSI_DOWNLOAD_URL}")
+    print(f"If you have trouble downloading BUSI automatically try this link https://www.kaggle.com/datasets/aryashah2k/breast-ultrasound-images-dataset?resource=download")
     zip_path = Path(zip_path).expanduser().resolve()
     dataset_folder = Path(dataset_folder).expanduser().resolve()
     download_folder = zip_path.parent
 
     if dataset_folder.is_dir():
+        print("Download seems to be successful.")
         return get_busi_data_path(dataset_folder)
 
     print("BUSI dataset was not found.")
